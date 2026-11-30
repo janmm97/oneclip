@@ -1,6 +1,8 @@
 # OneClip
 
-OneClip is an open-source AI video clipper powered by [One](https://withone.ai), TypeSafe Jev and AI editing agents. It finds the strongest hooks in a long video and turns them into short vertical clips, on your own computer.
+**Open-source AI video clipper: long videos to short clips, locally.**
+
+OneClip is a free, open-source AI video clipper, an alternative to OpusClip and Ssemble that runs on your computer. Give it a long video, a YouTube link or a podcast and it finds the strongest hooks and turns them into captioned vertical shorts, so long video to shorts takes one app and no per-clip fee from OneClip. It is powered by [One](https://withone.ai), TypeSafe Jev and AI editing agents.
 
 - **Local first.** Transcription, cutting, captions and rendering all run on your machine. What leaves it: clip text, sent to Jev for scoring and, by default, to an AI planner (OpenRouter via One, Claude Code or OpenCode) for edit plans; and, when Claude Code is installed, one still frame per shot, sent through your Claude Code to describe the scenes. Pick the `template` planner and `--vision off` to keep it off every AI service except Jev ([Privacy](#privacy)).
 - **Ranked by Jev, not by vibes.** Every candidate clip gets six scored dimensions, a context check and a hook type from TypeSafe's Jev, and the ranking explains itself.
@@ -14,7 +16,7 @@ OneClip is an open-source AI video clipper powered by [One](https://withone.ai),
 
 ## Contents
 
-[How it works](#how-it-works) · [Requirements](#requirements) · [Quick start](#quick-start) · [Using the app](#using-the-app) · [Command line](#command-line) · [How Jev ranks hooks](#how-jev-ranks-hooks) · [Editing plans](#how-editing-plans-are-made) · [Rendering](#rendering) · [Costs](#costs-and-external-services) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Roadmap](#roadmap) · [Licence](#licence)
+[How it works](#how-it-works) · [vs hosted clippers](#oneclip-vs-hosted-ai-clippers) · [Requirements](#requirements) · [Quick start](#quick-start) · [Using the app](#using-the-app) · [Command line](#command-line) · [How Jev ranks hooks](#how-jev-ranks-hooks) · [Editing plans](#how-editing-plans-are-made) · [Rendering](#rendering) · [Costs](#costs-and-external-services) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Roadmap](#roadmap) · [FAQ](#faq) · [Licence](#licence)
 
 ## How it works
 
@@ -40,6 +42,19 @@ flowchart LR
 | `packages/remotion` | Remotion | Three templates (`podcast-short`, `educational-short`, `storytelling-short`) with three caption styles |
 | `python/transcribe.py` | Python | faster-whisper with word timestamps (optional; there is an ONNX fallback in Node) |
 | `datasets/` | JSON | Synthetic hook examples and evaluation cases for `pnpm eval:hooks` |
+
+## OneClip vs hosted AI clippers
+
+If you are looking for an open-source alternative to OpusClip or Ssemble, here is what OneClip does differently. These are OneClip's own traits, all described in this README.
+
+| | OneClip |
+|---|---|
+| Where it runs | On your computer: transcription, cutting, captions and rendering are local ([Privacy](#privacy)) |
+| Licence | Open source, [MIT](LICENSE) for OneClip's own code (dependencies keep their own licences, see [Licence](#licence)) |
+| Pricing from OneClip | None: no per-minute or per-clip charge from OneClip |
+| Accounts | You bring your own: One, TypeSafe, and optionally OpenRouter. Their usage is billed to you by them ([Costs](#costs-and-external-services)) |
+| Hook ranking | Explained: six scored dimensions, a context check and a hook type for every clip ([How Jev ranks hooks](#how-jev-ranks-hooks)) |
+| Output | Real MP4 files with word-by-word captions, vertical 1080×1920 at 30 fps by default (4:5, 1:1, 16:9 and 4:3 are also available), saved in your `clips/` folder |
 
 ## Requirements
 
@@ -272,6 +287,44 @@ Ideas and bugs: [open an issue](https://github.com/janmm97/oneclip/issues).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: `pnpm install`, `pnpm lint && pnpm test`, small PRs with Conventional Commit messages. Security issues: see [SECURITY.md](SECURITY.md).
 
+## FAQ
+
+### Is there a free, open-source alternative to OpusClip?
+
+Yes. OneClip is a free, open-source AI video clipper under the MIT licence that runs on your own computer. The software is free; the services it uses can cost money (see the next question).
+
+### Is OneClip free?
+
+The code is free and has no per-minute or per-clip fee from OneClip. You do need a One account and a TypeSafe account, and Jev scoring uses about 34k TypeSafe tokens per video by default. OpenRouter edit plans are optional and measured at roughly $0.0001 to $0.0006 per clip. The default Remotion renderer is free for individuals and companies of up to three people; larger companies need a [Remotion company licence](https://www.remotion.dev/license) or the FFmpeg renderer. See [Costs](#costs-and-external-services) and One's own pricing.
+
+### Does OneClip add a watermark?
+
+No. OneClip doesn't add a watermark or logo to your clips; renders are plain MP4s with your captions.
+
+### Does it work with YouTube links and podcasts?
+
+Yes. Paste a YouTube link (or any video, audio or podcast link yt-dlp supports), or give it a local video or audio file. Audio-only podcasts are turned into a cover-art video first, and there is a `podcast-short` template. Only use content you own or are authorised to edit.
+
+### Do I need a GPU?
+
+No. Everything was tested on CPU. Rendering takes time: about 107 seconds for a 46-second clip with the default Remotion renderer, and the FFmpeg renderer is faster and lighter.
+
+### What leaves my computer?
+
+Your video, audio and finished clips stay on your machine. Clip text (transcript excerpts) goes to TypeSafe through One for scoring, and by default to an AI planner for edit plans. If Claude Code is installed, one still frame per shot also goes to Anthropic through your Claude Code. Use the `template` planner and `--vision off` to keep everything off AI services except Jev. There is no telemetry ([Privacy](#privacy)).
+
+### Can I use the clips on YouTube Shorts, TikTok and Instagram Reels?
+
+Yes, the clips are standard MP4s, vertical 1080×1920 by default. OneClip does not post for you: you download the files and upload them yourself.
+
+### Does it work on Mac and Linux?
+
+Not confirmed yet. OneClip was tested end to end on Windows 11 only. macOS and Linux use the same code paths but haven't been run end to end, and [help is wanted](CONTRIBUTING.md).
+
 ## Licence
 
 OneClip's own code is [MIT](LICENSE). Its dependencies keep their own licences: notably **Remotion**, which is free for individuals and companies of up to three people and needs a paid company licence beyond that (see [remotion.dev/license](https://www.remotion.dev/license)); faster-whisper (MIT); Whisper model weights (MIT, by OpenAI); FFmpeg (LGPL/GPL, installed separately, not bundled). If Remotion's licence doesn't fit you, use the FFmpeg renderer, which has no Remotion dependency at render time.
+
+---
+
+OpusClip and Ssemble are trademarks of their respective owners. OneClip is not affiliated with, endorsed by or sponsored by them.
