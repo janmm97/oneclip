@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CONTENT_TYPE_KEYS } from "../discovery/content-types.ts";
 import { DURATION_PRESETS } from "../discovery/segment.ts";
+import { AGENT_MODEL_RE } from "../plan/planners.ts";
 import { CAPTION_PRESETS, RATIOS, TEMPLATES } from "../plan/schema.ts";
 import { MODEL_SIZES } from "../transcription/types.ts";
 
@@ -14,6 +15,8 @@ export const ProjectSettingsSchema = z.object({
   model: z.enum(MODEL_SIZES).default("small"),
   language: z.string().regex(/^[a-z]{2,3}$/).optional(),
   planner: z.enum(["auto", "openrouter", "claude-code", "codex", "opencode", "template"]).default("auto"),
+  /** The model the picked agent runs (e.g. claude-opus-5-5, gpt-6.3-astra). Unset: the agent's own default. Ignored for auto. */
+  agentModel: z.string().regex(AGENT_MODEL_RE).optional(),
   renderer: z.enum(["remotion", "ffmpeg"]).default("remotion"),
   template: z.enum(["auto", ...TEMPLATES]).default("auto"),
   captionPreset: z.enum(["auto", ...CAPTION_PRESETS]).default("auto"),

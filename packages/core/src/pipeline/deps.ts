@@ -18,8 +18,8 @@ export function createDeps(db: Db, cfg: Config, extra: { remotion?: VideoRendere
     cfg,
     transcriber: (s) => pickTranscriber(s.transcriber, cfg.python),
     evaluator: (cache) => new JevHookEvaluator(one, { model: cfg.jevModel, concurrency: cfg.jevConcurrency, cache }),
-    planner: (s) => pickPlanner(s.planner, cfg, one),
-    editPlanners: (s) => editPlanners(s.planner, cfg, one),
+    planner: (s) => pickPlanner(s.planner, cfg, one, s.agentModel),
+    editPlanners: (s) => editPlanners(s.planner, cfg, one, s.agentModel),
     describer: (s) => pickDescriber(s.vision, { claudeBin: cfg.claudeBin }),
     // Same rule as the scene describer: only with vision on and the user's Claude Code installed.
     reviewer: async (s) => (s.qa === "off" || s.vision === "off" || !(await new ClaudeCodeVisionDescriber(cfg.claudeBin).available()) ? undefined : new ClaudeCodeRenderReviewer(cfg.claudeBin)),

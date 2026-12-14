@@ -3,7 +3,7 @@
 import { CONTENT_TYPES, DURATION_PRESETS, extractYouTubeId, RATIOS, type Ratio, type YouTubeMeta } from "@oneclip/core/browser";
 import { Check, Link2, Minus, Play, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Field, Input, Notice, Segmented, Select } from "@/components/ui";
 import { clampTopN, TOP_N_MAX, TOP_N_MIN, toggleRatio } from "@/lib/form";
 import { api, cn } from "@/lib/utils";
@@ -62,14 +62,25 @@ const PLANNERS = [
   ["opencode", "OpenCode (on this computer)"],
   ["template", "Basic, no AI"],
 ] as const;
+type AgentInfo = { id: string; ok: boolean; models: { id: string; label: string }[] };
 
 export function NewProject() {
   const router = useRouter();
   const [source, setSource] = useState("");
   const [meta, setMeta] = useState<YouTubeMeta>();
   const [authorized, setAuthorized] = useState(false);
-  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", captions: "english", content: "auto", ratios: ["9:16"] as Ratio[] });
+  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", agentModel: "", captions: "english", content: "auto", ratios: ["9:16"] as Ratio[] });
+  const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [busy, setBusy] = useState<"meta" | "go">();
+
+  // Which AI helpers are installed here and their models (Claude Code: Opus 5.5…; Codex: GPT-6.3-Astra…).
+  useEffect(() => {
+    api<{ agents: AgentInfo[] }>("/api/agents")
+      .then((r) => setAgents(r.agents))
+      .catch(() => setAgents([]));
+  }, []);
+  const planners = PLANNERS.map(([v, l]) => [v, agents.find((a) => a.id === v)?.ok === false ? `${l}, not found` : l] as const);
+  const models = agents.find((a) => a.id === s.planner)?.models ?? [];
   const [error, setError] = useState<string>();
   const [needsTick, setNeedsTick] = useState(false);
   const ownership = useRef<HTMLInputElement>(null);
@@ -103,7 +114,7 @@ export function NewProject() {
     try {
       const { projectId } = await api<{ projectId: string }>("/api/projects", {
         method: "POST",
-        body: JSON.stringify({ sourcePath: clean, authorized, youtubeUrl: extractYouTubeId(clean) ? clean : "", settings: s }),
+        body: JSON.stringify({ sourcePath: clean, authorized, youtubeUrl: extractYouTubeId(clean) ? clean : "", settings: { ...s, agentModel: s.agentModel || undefined } }),
       });
       router.push(`/projects/${projectId}`);
     } catch (e) {
@@ -205,8 +216,21 @@ export function NewProject() {
           <Select options={CONTENT} value={s.content} onChange={(e) => setS({ ...s, content: e.target.value })} />
         </Field>
         <Field label="AI helper" hint="Automatic tries the online AI, then Claude Code, Codex and OpenCode, then the basic one. Chat edits use your coding agent first. The words of each clip go to the AI helper you pick (and to Jev). Pick Basic to keep this step on this computer.">
-          <Select options={PLANNERS} value={s.planner} onChange={(e) => setS({ ...s, planner: e.target.value })} />
+          <Select
+            options={planners}
+            value={s.planner}
+            onChange={(e) => {
+              const planner = e.target.value;
+              // Start on the agent's flagship (the first model it lists); "Its own default" stays one click away.
+              setS({ ...s, planner, agentModel: agents.find((a) => a.id === planner)?.models[0]?.id ?? "" });
+            }}
+          />
         </Field>
+        {models.length ? (
+          <Field label="Model" hint="The models this AI helper offers on this computer. The first one is its best.">
+            <Select options={[...models.map((m) => [m.id, m.label] as const), ["", "Its own default"]]} value={s.agentModel} onChange={(e) => setS({ ...s, agentModel: e.target.value })} />
+          </Field>
+        ) : null}
         <p className="text-xs text-muted">Uses a little Jev credit for each moment it checks. Making clips again from the same video is free.</p>
       </Group>
 

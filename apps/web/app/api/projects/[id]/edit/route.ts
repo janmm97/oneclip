@@ -15,7 +15,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const project = isId(id) ? await db.select().from(schema.projects).where(eq(schema.projects.id, id)).get() : undefined;
   if (!project) return json({ error: "No such project." }, 404);
   const settings = ProjectSettingsSchema.parse(project.settings);
-  return json({ agents: (await editPlanners(settings.planner, cfg)).map((p) => p.name), aiOff: settings.planner === "template" });
+  return json({ agents: (await editPlanners(settings.planner, cfg, undefined, settings.agentModel)).map((p) => p.name), aiOff: settings.planner === "template" });
 }
 
 /** Queue a chat edit on one clip: `{ clipId, instruction }`. The worker revises the plan and renders a new preview. */
