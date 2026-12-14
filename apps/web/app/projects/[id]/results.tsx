@@ -1,6 +1,6 @@
 "use client";
 
-import { HOOK_TYPES, type HookType, planForRatio, ProjectSettingsSchema, type Ratio, WEIGHTS } from "@oneclip/core/browser";
+import { applyManualEdit, HOOK_TYPES, type HookType, planForRatio, ProjectSettingsSchema, type Ratio, WEIGHTS } from "@oneclip/core/browser";
 import { Clip, planVideoConfig } from "@oneclip/remotion/compositions";
 import { Player, type PlayerRef } from "@remotion/player";
 import { Clapperboard, Eye, Meh, ThumbsDown, ThumbsUp } from "lucide-react";
@@ -9,6 +9,7 @@ import { Badge, Button, Meter, Notice } from "@/components/ui";
 import type { ClipRow, View } from "@/lib/use-project";
 import { api, cn, fmtTime } from "@/lib/utils";
 import { EditChat } from "./edit-chat";
+import { type Draft, emptyDraft, isEmpty, ManualEditor, toEdit } from "./manual-editor";
 import { Timeline } from "./timeline";
 
 const DIMENSIONS: Record<keyof typeof WEIGHTS, string> = {
@@ -34,7 +35,18 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
   const [chosen, setRatio] = useState<Ratio>(ratios[0]);
   const ratio = ratios.includes(chosen) ? chosen : ratios[0];
   const source = view.project.sourceInfo as { width?: number; height?: number } | null;
-  const shaped = useMemo(() => (clip.plan ? planForRatio(clip.plan, ratio, source) : null), [clip.plan, ratio, source]);
+  // Hand edits play in the monitor before they're saved: the same applyManualEdit the server runs on Save.
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  useEffect(() => setDraft(emptyDraft()), [clip.id]);
+  const preview = useMemo(() => {
+    if (!clip.plan || isEmpty(draft)) return { plan: clip.plan };
+    try {
+      return { plan: applyManualEdit(clip.plan, toEdit(draft)) };
+    } catch (e) {
+      return { plan: clip.plan, error: (e as Error).name === "ZodError" ? "Some of those values are out of range." : (e as Error).message };
+    }
+  }, [clip.plan, draft]);
+  const shaped = useMemo(() => (preview.plan ? planForRatio(preview.plan, ratio, source) : null), [preview.plan, ratio, source]);
   const video = shaped ? planVideoConfig(shaped) : null;
   const fps = video?.fps ?? 30;
 
@@ -61,6 +73,11 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
   }
   const render = (quality: "preview" | "final", clipId?: string) =>
     act(`${quality}:${clipId ?? "all"}`, () => api(`/api/projects/${projectId}/render`, { method: "POST", body: JSON.stringify({ quality, clipId }) }));
+  const saveDraft = () =>
+    act("manual", async () => {
+      await api(`/api/projects/${projectId}/edit`, { method: "PATCH", body: JSON.stringify({ clipId: clip.id, edit: toEdit(draft) }) });
+      setDraft(emptyDraft());
+    });
   const rate = (rating: string) => act(`rate:${rating}`, () => api("/api/feedback", { method: "POST", body: JSON.stringify({ projectId, clipId: clip.id, rating }) }));
 
   const live = (j: View["jobs"][number]) => j.status === "queued" || j.status === "running";
@@ -170,7 +187,9 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
         {lastFail && !pending(clip.id) ? <Notice tone="warn">Couldn't save the last video: {lastFail.error}</Notice> : null}
         {error ? <Notice>{error}</Notice> : null}
 
-        {clip.plan ? <Timeline plan={clip.plan} at={at} onSeek={(t) => player.current?.seekTo(Math.round(t * fps))} /> : null}
+        {preview.plan ? <Timeline plan={preview.plan} at={at} onSeek={(t) => player.current?.seekTo(Math.round(t * fps))} /> : null}
+        {preview.error ? <Notice tone="warn">{preview.error}</Notice> : null}
+        {clip.plan ? <ManualEditor key={clip.id} plan={clip.plan} draft={draft} setDraft={setDraft} at={at} onSave={saveDraft} saving={busy === "manual"} /> : null}
 
         <details className="group text-sm">
           <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-muted hover:text-fg">
