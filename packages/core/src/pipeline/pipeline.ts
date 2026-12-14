@@ -478,7 +478,7 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
           issues: [{ at: 0, kind: "other", severity: "minor", detail: `The quality check couldn't run: ${redact(e.message).slice(0, 160)}`, fix: "none", by: "checks" }],
         }),
       );
-      const fix = pass < QA_PASSES ? fixPlan(current, r.issues, moved) : { plan: current, changes: [] };
+      const fix = pass < QA_PASSES ? fixPlan(current, r.issues, moved, project.sourceInfo as MediaInfo | null) : { plan: current, changes: [] };
       const report = (): QaReport => ({ ...r, verdict: r.verdict === "pass" && fixed.length ? "fixed" : r.verdict, passes: pass, fixed });
       if (!fix.changes.length) {
         qa = report();

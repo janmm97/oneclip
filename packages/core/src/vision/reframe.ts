@@ -44,27 +44,37 @@ export function splitAtShots(cuts: Cut[], changes: number[], minPiece = 0.5, max
 }
 
 /**
- * The framing for one shot from the faces seen in a few of its frames (source fractions):
- * - no faces, or only small ones (a wide shot): `fit`, so the whole scene and its details stay on screen;
- * - the people fit in one crop: `crop` centred on them;
- * - two people too far apart for one crop: `split`, one on top, one below (a reaction stays in view);
- * - a spread-out group: `fit`.
+ * The framing for one shot from the faces seen in a few of its frames (source fractions). It always fills the
+ * vertical frame (never letterboxes) and keeps faces big:
+ * - no faces: `crop` in the centre;
+ * - the people fit in one crop: `crop` centred on them, zoomed in when their faces are small;
+ * - two people too far apart for one crop: `split`, one on top, one below (a reaction stays in view),
+ *   zoomed so each face fills about FACE_SHARE of its half;
+ * - a spread-out group (or samples that disagree): `crop` on the biggest face, the likely speaker.
  * A split needs two people in every sample: if the samples disagree, the piece holds a shot
  * change the detector missed, and a split would show the same person twice.
  */
 export function chooseFrame(samples: FaceBox[][], src: Size, out: Size): Frame {
-  const tallest = Math.max(0, ...samples.flat().map((f) => f.y1 - f.y0));
-  if (tallest < 0.07) return { mode: "fit" };
-  const seen = samples.map((s) => s.filter((f) => f.y1 - f.y0 >= tallest * 0.45).sort((a, b) => a.x0 - b.x0)).filter((s) => s.length);
+  const all = samples.flat();
+  if (!all.length) return cropAt(0.5, src, out);
+  const height = (f: FaceBox) => f.y1 - f.y0;
+  const tallest = Math.max(...all.map(height));
+  const seen = samples.map((s) => s.filter((f) => height(f) >= tallest * 0.45).sort((a, b) => a.x0 - b.x0)).filter((s) => s.length);
   const people = seen.flat();
   const x0 = Math.min(...people.map((f) => f.x0));
   const x1 = Math.max(...people.map((f) => f.x1));
-  if (x1 - x0 <= visibleWidth(src, out) * 0.85) return cropAt((x0 + x1) / 2, src, out);
+  const avg = (fs: FaceBox[], v: (f: FaceBox) => number) => fs.reduce((t, f) => t + v(f), 0) / fs.length;
+  const cy = (f: FaceBox) => (f.y0 + f.y1) / 2;
+  if (x1 - x0 <= visibleWidth(src, out) * 0.85) return cropAt((x0 + x1) / 2, src, out, { h: tallest, cy: avg(people, cy), span: x1 - x0 });
   if (seen.length === samples.length && seen.every((s) => s.length === 2)) {
-    const mid = (i: 0 | 1, k: "x" | "y") => seen.reduce((t, s) => t + (k === "x" ? s[i]!.x0 + s[i]!.x1 : s[i]!.y0 + s[i]!.y1) / 2, 0) / seen.length;
-    return splitAt({ x: mid(0, "x"), y: mid(0, "y") }, { x: mid(1, "x"), y: mid(1, "y") }, src, out);
+    const mid = (i: 0 | 1) => {
+      const fs = seen.map((s) => s[i]!);
+      return { x: avg(fs, (f) => (f.x0 + f.x1) / 2), y: avg(fs, cy), h: avg(fs, height) };
+    };
+    return splitAt(mid(0), mid(1), src, out);
   }
-  return { mode: "fit" };
+  const main = all.reduce((a, b) => (height(b) > height(a) ? b : a));
+  return cropAt((main.x0 + main.x1) / 2, src, out, { h: height(main), cy: cy(main), span: main.x1 - main.x0 });
 }
 
 /** True when the face samples of a piece disagree on how many people are in it (a likely missed shot change). */
@@ -87,17 +97,20 @@ function stretches(cuts: Cut[], bridge = 5): { start: number; end: number }[] {
 
 /**
  * Smart reframe: splits the cuts at shot changes and frames each shot from the faces in it
- * (follow the subject, fit a wide shot, or split two people). Only for cropped layouts, only cuts
- * nobody framed yet (an agent's or user's `frame` wins), and only when the source is wider than
- * the frame. Any failure leaves the plan as it was. Returns the faces per cut for caption placement.
+ * (follow the subject, zoom in on small faces, or split two people). Only cuts nobody framed yet (an
+ * agent's or user's `frame` wins), and only when the source is wider than the frame. A wide source always
+ * fills the frame: a `blur-background` layout an agent picked becomes `crop-center`, and if face detection
+ * fails the cuts stay centre-cropped (the failure is reported through `onStep`). Returns the faces per cut
+ * for caption placement.
  */
 export async function smartReframe(
   plan: EditPlan,
   o: { ffmpeg: string; sourcePath: string; source: Size | null; workDir: string; modelsDir: string; onStep?: (msg: string) => void },
 ): Promise<{ plan: EditPlan; faces?: FaceBox[][] }> {
   const src = o.source;
-  if (!src?.width || !src.height || plan.editing.layout !== "crop-center") return { plan };
+  if (!src?.width || !src.height) return { plan };
   if (src.width / src.height <= (plan.output.width / plan.output.height) * 1.15) return { plan };
+  plan = { ...plan, editing: { ...plan.editing, layout: "crop-center" } };
   try {
     const changes: number[] = [];
     for (const s of stretches(plan.cuts)) changes.push(...(await shotChanges(o.ffmpeg, o.sourcePath, s.start, s.end)));
@@ -120,11 +133,12 @@ export async function smartReframe(
     for (const [i, { c, samples }] of pieces.entries()) {
       faces.push(samples.flat());
       const frame = c.frame ?? chooseFrame(samples, src, plan.output);
-      o.onStep?.(`Shot ${i + 1}: ${frame.mode === "split" ? "split screen" : frame.mode === "fit" ? "fit the whole shot" : "follow the subject"}`);
+      o.onStep?.(`Shot ${i + 1}: ${frame.mode === "split" ? "split screen" : frame.mode === "fit" ? "fit the whole shot" : frame.zoom ? "zoom in on the subject" : "follow the subject"}`);
       framed.push({ ...c, frame });
     }
     return { plan: { ...plan, cuts: framed }, faces };
-  } catch {
+  } catch (e) {
+    o.onStep?.(`Face tracking failed, centre crop instead: ${e instanceof Error ? e.message : String(e)}`);
     return { plan };
   }
 }
