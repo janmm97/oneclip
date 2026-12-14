@@ -9,3 +9,8 @@ onlyBuiltDependencies:
   - "@remotion/compositor-win32-x64-msvc"
   - "@remotion/compositor-linux-x64-gnu"
   - "@remotion/compositor-darwin-arm64"
+
+# Patched versions of transitive deps of @remotion/renderer (pnpm audit).
+overrides:
+  cross-spawn: ^7.1.1
+  ws: ^8.23.0
