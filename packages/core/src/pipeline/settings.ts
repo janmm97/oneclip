@@ -1,9 +1,14 @@
 import { z } from "zod";
 import { CONTENT_TYPE_KEYS } from "../discovery/content-types.ts";
 import { DURATION_PRESETS } from "../discovery/segment.ts";
-import { AGENT_MODEL_RE } from "../plan/planners.ts";
 import { CAPTION_PRESETS, RATIOS, TEMPLATES } from "../plan/schema.ts";
 import { MODEL_SIZES } from "../transcription/types.ts";
+
+/**
+ * A model name the user picked for their agent. It goes into the agent's argv, so: plain characters only and never
+ * a leading "-" (it would be read as a flag). Lives here, not in planners.ts, so the browser bundle stays Node-free.
+ */
+export const AGENT_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/;
 
 export const CAPTION_MODES = ["english", "original", "off"] as const;
 

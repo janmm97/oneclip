@@ -6,6 +6,7 @@ import type { ClipCandidate } from "../discovery/segment.ts";
 import type { HookEvaluation } from "../jev/rank.ts";
 import { DEFAULT_OPENROUTER_MODELS } from "../config.ts";
 import { OneClient } from "../one/client.ts";
+import { AGENT_MODEL_RE } from "../pipeline/settings.ts";
 import { redact, runProcess } from "../proc.ts";
 import type { Word } from "../transcription/types.ts";
 import { CAPTION_PRESETS, CROP_MODES, FRAME_MODES, LAYOUTS, PlanDraftSchema, TEMPLATES, TRANSITION_PRESETS, type PlanDraft } from "./schema.ts";
@@ -333,11 +334,6 @@ export interface PlannerCfg {
   openrouterKey?: string;
 }
 
-/**
- * A model name the user picked for their agent. It goes into the agent's argv, so: plain characters only and never
- * a leading "-" (it would be read as a flag).
- */
-export const AGENT_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/;
 export interface AgentModel {
   id: string;
   label: string;
