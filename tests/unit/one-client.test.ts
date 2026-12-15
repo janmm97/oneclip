@@ -130,6 +130,15 @@ describe("OneClient OpenRouter (mock runner)", () => {
     expect(exec).toEqual(expect.arrayContaining(["open-router", "conn_mod_def::test::chat", OR_KEY, "--confirm-write"]));
   });
 
+  it("sends the required `model` (the first of `models`) so One's validation passes", async () => {
+    const { runner, calls } = mockRunner({ list: { stdout: OR_LIST }, find: { stdout: OR_FIND }, execute: { stdout: OR_OK } });
+    await new OneClient({ runner }).openRouterChat({ ...body, models: ["anthropic/claude-opus-5.5", "openai/gpt-5.5"] });
+    const exec = calls.find((c) => c.includes("execute")) as string[];
+    const sent = JSON.parse(exec[exec.indexOf("-d") + 1] ?? "{}");
+    expect(sent.model).toBe("anthropic/claude-opus-5.5");
+    expect(sent.models).toEqual(["anthropic/claude-opus-5.5", "openai/gpt-5.5"]);
+  });
+
   it("retries an OpenRouter 429 error body", async () => {
     const r429 = JSON.stringify({ response: { error: { code: 429, message: "Rate limit exceeded" } } });
     const { runner, calls } = mockRunner({ list: { stdout: OR_LIST }, find: { stdout: OR_FIND }, execute: [{ stdout: r429 }, { stdout: OR_OK }] });

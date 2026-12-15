@@ -288,7 +288,8 @@ export class OneClient {
   /** One chat completion through the user's OpenRouter connection. OneClip never sends tools. */
   async openRouterChat(body: OpenRouterChatRequest): Promise<OpenRouterChatResult> {
     const [action, conn] = await Promise.all([this.discoverOpenRouterChatAction(), this.findOpenRouterConnection()]);
-    return this.execute("open-router", action.actionId, conn.key, body, parseOpenRouterResponse);
+    // One's action validates `model` as required; `models` stays as OpenRouter's fallback list.
+    return this.execute("open-router", action.actionId, conn.key, { model: body.models[0], ...body }, parseOpenRouterResponse);
   }
 }
 
