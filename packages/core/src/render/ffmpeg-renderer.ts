@@ -96,8 +96,9 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
     // Every shot is framed on its own: crop on its subject, fit the whole shot over a blurred copy, or split.
     const fr = frameOf(c, plan);
     if (fr.mode === "crop") {
-      v.push(`scale=${W}:${H}:force_original_aspect_ratio=increase`);
-      if ((fr.zoom ?? 1) !== 1) v.push(`scale='trunc(iw*${f(fr.zoom ?? 1)}/2)*2':'trunc(ih*${f(fr.zoom ?? 1)}/2)*2'`);
+      // One scale straight to the zoomed size: scaling down to the frame first and up again would blur the faces.
+      const z = fr.zoom ?? 1;
+      v.push(`scale=${Math.round((W * z) / 2) * 2}:${Math.round((H * z) / 2) * 2}:force_original_aspect_ratio=increase`);
       v.push(`crop=${W}:${H}:(iw-ow)*${f(fr.x ?? 0.5)}:(ih-oh)*${f(fr.y ?? 0.5)}`, "setsar=1");
       parts.push(`[vs${i}]${v.join(",")}[v${i}]`);
     } else if (fr.mode === "fit") {

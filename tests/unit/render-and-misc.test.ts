@@ -119,6 +119,13 @@ describe("FFmpeg filter graph", () => {
     expect(g).toMatch(/\[vout\].*\[aout\]$/s);
   });
 
+  it("zooms a crop with a single scale to the zoomed size (no down-then-up resample)", () => {
+    const p = plan();
+    const g = buildFilterGraph({ ...p, cuts: p.cuts.map((c) => ({ ...c, frame: { mode: "crop" as const, zoom: 1.5, x: 0.4, y: 0.3 } })) }, inputWindows(p));
+    expect(g).toContain("scale=1620:2880:force_original_aspect_ratio=increase,crop=1080:1920:(iw-ow)*0.400:(ih-oh)*0.300");
+    expect(g).not.toContain("trunc(iw");
+  });
+
   it("uses the blur layout when asked", () => {
     expect(buildFilterGraph(plan({ editing: { ...plan().editing, layout: "blur-background" } }), [{ start: 9, end: 31 }])).toContain("boxblur");
   });
