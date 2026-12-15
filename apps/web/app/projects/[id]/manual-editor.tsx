@@ -59,7 +59,7 @@ export function ManualEditor({ plan, draft, setDraft, at, onSave, saving }: { pl
             <Field key={k} label={k === "start" ? "Starts at (s)" : "Ends at (s)"}>
               <div className="flex gap-1">
                 <Input type="number" min={0} max={plan.outputDuration} step={0.1} value={r2(trim[k])} onChange={(e) => setTrim({ ...trim, [k]: Number(e.target.value) })} />
-                <Button size="sm" variant="ghost" onClick={() => setTrim({ ...trim, [k]: playhead })} title="Use the playhead">
+                <Button size="sm" variant="ghost" onClick={() => setTrim({ ...trim, [k]: playhead })} title="Use the playhead" aria-label={`Set ${k === "start" ? "the start" : "the end"} to the playhead, ${fmtTime(playhead)}`}>
                   Set to {fmtTime(playhead)}
                 </Button>
               </div>
