@@ -6,6 +6,7 @@ import type { ClipCandidate } from "../discovery/segment.ts";
 import type { HookEvaluation } from "../jev/rank.ts";
 import { DEFAULT_OPENROUTER_MODELS } from "../config.ts";
 import { OneClient } from "../one/client.ts";
+import { AGENT_MODEL_RE } from "../pipeline/settings.ts";
 import { redact, runProcess } from "../proc.ts";
 import type { Word } from "../transcription/types.ts";
 import { CAPTION_PRESETS, CROP_MODES, FRAME_MODES, LAYOUTS, PlanDraftSchema, TEMPLATES, TRANSITION_PRESETS, type PlanDraft } from "./schema.ts";
@@ -181,11 +182,13 @@ export class OpenRouterPlanner implements EditingPlanner {
 
 /** Claude Code in print mode: no tools, no MCP servers, no session saved, JSON-schema output. */
 export class ClaudeCodePlanner implements EditingPlanner {
-  readonly name = "Claude Code";
+  readonly name: string;
   constructor(
     private readonly bin: string,
     private readonly opts: { model?: string; timeoutMs?: number } = {},
-  ) {}
+  ) {
+    this.name = opts.model ? `Claude Code (${opts.model})` : "Claude Code";
+  }
 
   async available() {
     try {
@@ -228,11 +231,13 @@ export class ClaudeCodePlanner implements EditingPlanner {
 
 /** OpenCode (`opencode run`). Prompt on stdin; the reply's first JSON object is the draft. */
 export class OpenCodePlanner implements EditingPlanner {
-  readonly name = "OpenCode";
+  readonly name: string;
   constructor(
     private readonly bin: string,
     private readonly opts: { model?: string; timeoutMs?: number } = {},
-  ) {}
+  ) {
+    this.name = opts.model ? `OpenCode (${opts.model})` : "OpenCode";
+  }
 
   async available() {
     try {
@@ -265,11 +270,13 @@ export class OpenCodePlanner implements EditingPlanner {
  * no network for commands), the user's config, rules and project docs ignored, nothing saved, empty folder.
  */
 export class CodexPlanner implements EditingPlanner {
-  readonly name = "Codex";
+  readonly name: string;
   constructor(
     private readonly bin: string,
     private readonly opts: { model?: string; timeoutMs?: number } = {},
-  ) {}
+  ) {
+    this.name = opts.model ? `Codex (${opts.model})` : "Codex";
+  }
 
   async available() {
     try {
@@ -327,25 +334,83 @@ export interface PlannerCfg {
   openrouterKey?: string;
 }
 
-/** Every AI planner, local coding agents first (a chat edit is the user's own agent's job). */
-function agents(cfg: PlannerCfg, one: OneClient): Record<AgentId, EditingPlanner> {
+export interface AgentModel {
+  id: string;
+  label: string;
+}
+
+/** Every AI planner, local coding agents first (a chat edit is the user's own agent's job). `model` goes to every one of them. */
+function agents(cfg: PlannerCfg, one: OneClient, model?: string): Record<AgentId, EditingPlanner> {
+  const m = model && AGENT_MODEL_RE.test(model) ? model : undefined;
+  const opts = { model: m };
   return {
-    "claude-code": new ClaudeCodePlanner(cfg.claudeBin),
-    codex: new CodexPlanner(cfg.codexBin),
-    opencode: new OpenCodePlanner(cfg.opencodeBin),
-    openrouter: new OpenRouterPlanner(one, cfg.openrouterModels),
+    "claude-code": new ClaudeCodePlanner(cfg.claudeBin, opts),
+    codex: new CodexPlanner(cfg.codexBin, opts),
+    opencode: new OpenCodePlanner(cfg.opencodeBin, opts),
+    openrouter: new OpenRouterPlanner(one, m ? [m, ...cfg.openrouterModels.filter((x) => x !== m)].slice(0, 3) : cfg.openrouterModels),
   };
 }
 
-/** Which agents work on this machine, for the UI and the doctor. Checked in parallel. */
-export async function detectAgents(cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey })) {
-  const all = Object.entries(agents(cfg, one)) as [AgentId, EditingPlanner][];
-  return Promise.all(all.map(async ([id, p]) => ({ id, name: p.name, ...(await p.available()) })));
+/** Codex's own catalogue (`codex debug models`): the models it lists, best first. */
+export function parseCodexModels(stdout: string): AgentModel[] {
+  try {
+    const { models } = JSON.parse(stdout) as { models?: { slug?: string; display_name?: string; visibility?: string; priority?: number }[] };
+    return (models ?? [])
+      .filter((x) => x.visibility === "list" && typeof x.slug === "string" && AGENT_MODEL_RE.test(x.slug))
+      .sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
+      .map((x) => ({ id: x.slug as string, label: x.display_name || (x.slug as string) }));
+  } catch {
+    return [];
+  }
 }
 
-/** The chosen planner, or for "auto" OpenRouter via One, then a local agent, then the template. */
-export async function pickPlanner(choice: PlannerChoice, cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey })): Promise<EditingPlanner> {
-  const a = agents(cfg, one);
+/** `opencode models`: one provider/model per line. */
+export function parseOpencodeModels(stdout: string): AgentModel[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.includes("/") && AGENT_MODEL_RE.test(l))
+    .map((id) => ({ id, label: id }));
+}
+
+/** Claude Code has no model list command: its flagship by name, then the aliases that always point at the latest. */
+const CLAUDE_MODELS: AgentModel[] = [
+  { id: "claude-opus-5-5", label: "Opus 5.5" },
+  { id: "opus", label: "Opus (latest)" },
+  { id: "fable", label: "Fable (latest)" },
+  { id: "sonnet", label: "Sonnet (latest)" },
+];
+
+/** The models the user can pick for one agent on this machine. Empty when the agent isn't installed. */
+export async function agentModels(id: AgentId, cfg: PlannerCfg): Promise<AgentModel[]> {
+  const run = async (bin: string, args: string[]) => {
+    try {
+      const r = await runProcess(bin, args, { timeoutMs: 20_000 });
+      return r.code === 0 ? r.stdout : "";
+    } catch {
+      return "";
+    }
+  };
+  if (id === "openrouter") return cfg.openrouterModels.map((m) => ({ id: m, label: m }));
+  if (id === "codex") return parseCodexModels(await run(cfg.codexBin, ["debug", "models"])).slice(0, 12);
+  if (id === "opencode") return parseOpencodeModels(await run(cfg.opencodeBin, ["models"])).slice(0, 40);
+  return (await run(cfg.claudeBin, ["--version"])) ? CLAUDE_MODELS : [];
+}
+
+/** Which agents work on this machine and the models each offers, for the UI and the doctor. Checked in parallel. */
+export async function detectAgents(cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey })) {
+  const all = Object.entries(agents(cfg, one)) as [AgentId, EditingPlanner][];
+  return Promise.all(
+    all.map(async ([id, p]) => {
+      const a = await p.available();
+      return { id, name: p.name, ...a, models: a.ok ? await agentModels(id, cfg) : [] };
+    }),
+  );
+}
+
+/** The chosen planner (with the picked model), or for "auto" OpenRouter via One, then a local agent, then the template. */
+export async function pickPlanner(choice: PlannerChoice, cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey }), model?: string): Promise<EditingPlanner> {
+  const a = agents(cfg, one, choice === "auto" ? undefined : model);
   if (choice === "template") return new TemplatePlanner();
   if (choice !== "auto") return a[choice];
   for (const p of [a.openrouter, a["claude-code"], a.codex, a.opencode]) if ((await p.available()).ok) return p;
@@ -357,9 +422,9 @@ export async function pickPlanner(choice: PlannerChoice, cfg: PlannerCfg, one: O
  * OpenRouter. A picked agent: only that one, so the words never go to a helper the user didn't choose.
  * Empty means only the built-in rules can do it.
  */
-export async function editPlanners(choice: PlannerChoice, cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey })): Promise<EditingPlanner[]> {
+export async function editPlanners(choice: PlannerChoice, cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey }), model?: string): Promise<EditingPlanner[]> {
   if (choice === "template") return []; // the user turned AI off
-  const a = agents(cfg, one);
+  const a = agents(cfg, one, choice === "auto" ? undefined : model);
   const ids: AgentId[] = choice === "auto" ? ["claude-code", "codex", "opencode", "openrouter"] : [choice];
   const ok = await Promise.all(ids.map(async (id) => ((await a[id].available()).ok ? a[id] : null)));
   return ok.filter((p): p is EditingPlanner => p !== null);
