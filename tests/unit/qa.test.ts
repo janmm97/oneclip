@@ -92,7 +92,29 @@ describe("the agent's review", () => {
 });
 
 describe("fixPlan", () => {
-  it("fits the shot a framing problem is in and leaves the others alone", () => {
+  const wide = { width: 1920, height: 1080 };
+  const framing = (at: number, kind: "duplicate_person" | "face_cut_off" = "duplicate_person") => ({ at, kind, severity: "blocker" as const, detail: "", fix: "fit" as const, by: "x" });
+
+  // Jan 2026-12-14: strict QA letterboxed wide podcast shots, so the finished clips weren't vertical.
+  it("never letterboxes a wide source: a split becomes a crop on its top subject", () => {
+    const split = { ...plan, cuts: plan.cuts.map((c, i) => (i === 2 ? { ...c, frame: { mode: "split" as const, zoom: 2, x: 0.2, y: 0.4, x2: 0.8, y2: 0.4 } } : c)) };
+    const { plan: p, changes } = fixPlan(split, [framing(cutStarts(plan)[2]! + 0.5)], new Set(), wide);
+    expect(p.cuts[2]!.frame!.mode).toBe("crop");
+    expect(changes).toHaveLength(1);
+  });
+
+  it("zooms a zoomed crop back out, and leaves a plain crop alone, on a wide source", () => {
+    const zoomed = { ...plan, cuts: plan.cuts.map((c, i) => (i === 0 ? { ...c, frame: { mode: "crop" as const, x: 0.3, y: 0.3, zoom: 1.8 } } : c)) };
+    const at = cutStarts(plan)[0]! + 0.5;
+    const once = fixPlan(zoomed, [framing(at, "face_cut_off")], new Set(), wide);
+    expect(once.plan.cuts[0]!.frame).toMatchObject({ mode: "crop" });
+    expect(once.plan.cuts[0]!.frame!.zoom).toBeUndefined();
+    const twice = fixPlan(once.plan, [framing(at, "face_cut_off")], new Set(), wide);
+    expect(twice.changes).toEqual([]);
+    expect(twice.plan.cuts[0]!.frame).toEqual(once.plan.cuts[0]!.frame);
+  });
+
+  it("fits the shot a framing problem is in, without a known source size, and leaves the others alone", () => {
     const at = cutStarts(plan)[2]! + 0.5;
     const { plan: p, changes } = fixPlan(plan, [{ at, kind: "duplicate_person", severity: "blocker", detail: "", fix: "fit", by: "x" }]);
     expect(p.cuts[2]!.frame).toEqual({ mode: "fit" });

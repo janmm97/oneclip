@@ -29,6 +29,13 @@ describe("frame maths", () => {
     expect(b!.x0).toBeCloseTo(0.5, 1);
   });
 
+  it("boxesOf honours a crop's zoom", () => {
+    const b = boxesOf({ x0: 0.45, y0: 0.45, x1: 0.55, y1: 0.55 }, src, out, { mode: "crop", x: 0.5, y: 0.5, zoom: 2 })[0]!;
+    const a = boxesOf({ x0: 0.45, y0: 0.45, x1: 0.55, y1: 0.55 }, src, out, { mode: "crop", x: 0.5, y: 0.5 })[0]!;
+    expect(b.x1 - b.x0).toBeCloseTo((a.x1 - a.x0) * 2, 5);
+    expect((b.x0 + b.x1) / 2).toBeCloseTo(0.5, 5);
+  });
+
   it("frameOf keeps old plans working: cropMode and blur layout", () => {
     const plan = { editing: { layout: "crop-center", cropMode: "left-third" } } as EditPlan;
     expect(frameOf({ start: 0, end: 1 }, plan)).toEqual({ mode: "crop", x: 0.2 });
@@ -38,9 +45,28 @@ describe("frame maths", () => {
 });
 
 describe("chooseFrame", () => {
-  it("fits a wide shot with no faces or only tiny ones", () => {
-    expect(chooseFrame([[], [], []], src, out)).toEqual({ mode: "fit" });
-    expect(chooseFrame([[face(0.3, 0.04)]], src, out)).toEqual({ mode: "fit" });
+  // Jan 2026-12-14: wide shots came out letterboxed ("doesn't show any faces", not vertical). A vertical clip fills the frame.
+  it("never letterboxes a wide source", () => {
+    const cases = [[[], [], []], [[face(0.3, 0.04)]], [[face(0.15), face(0.5), face(0.85)]], [[face(0.25), face(0.75)], [face(0.5, 0.4)]]];
+    for (const s of cases) expect(chooseFrame(s, src, out).mode).not.toBe("fit");
+  });
+
+  it("centre-crops a shot with no faces", () => {
+    expect(chooseFrame([[], [], []], src, out)).toEqual({ mode: "crop", x: 0.5 });
+  });
+
+  it("zooms in on a small face so it reads on a phone", () => {
+    const f = chooseFrame([[face(0.3, 0.06)], [face(0.3, 0.06)]], src, out);
+    expect(f.mode).toBe("crop");
+    expect(f.zoom).toBeGreaterThan(1.5);
+    const [b] = boxesOf(face(0.3, 0.06), src, out, f);
+    expect(b!.x0).toBeGreaterThan(0);
+    expect(b!.x1).toBeLessThan(1);
+    expect(b!.y1 - b!.y0).toBeGreaterThan(0.06);
+  });
+
+  it("does not zoom a close-up", () => {
+    expect(chooseFrame([[face(0.5, 0.35)]], src, out).zoom).toBeUndefined();
   });
 
   it("follows one speaker off-centre", () => {
@@ -60,8 +86,21 @@ describe("chooseFrame", () => {
     expect(chooseFrame([[face(0.45, 0.15), face(0.55, 0.15)]], src, out).mode).toBe("crop");
   });
 
-  it("fits a spread-out group of three", () => {
-    expect(chooseFrame([[face(0.15), face(0.5), face(0.85)]], src, out)).toEqual({ mode: "fit" });
+  it("follows the biggest face in a spread-out group", () => {
+    const f = chooseFrame([[face(0.15, 0.2), face(0.5, 0.3), face(0.85, 0.2)]], src, out);
+    expect(f.mode).toBe("crop");
+    const [b] = boxesOf(face(0.5, 0.3), src, out, f);
+    expect((b!.x0 + b!.x1) / 2).toBeCloseTo(0.5, 1);
+  });
+
+  // Podcast wide two-shot (faces ~16% of the source height): the split halves showed tiny heads at zoom 1.06.
+  it("zooms a split so each face fills about a third of its half", () => {
+    const f = chooseFrame([[face(0.15, 0.16), face(0.85, 0.16)]], src, out);
+    expect(f.mode).toBe("split");
+    const top = boxesOf(face(0.15, 0.16), src, out, f).find((b) => b.y0 < 0.5)!;
+    expect((top.y1 - top.y0) * 2).toBeGreaterThan(0.27);
+    expect(top.x0).toBeGreaterThan(0);
+    expect(top.x1).toBeLessThan(1);
   });
 
   it("ignores small background faces next to the speaker", () => {
@@ -81,7 +120,7 @@ describe("chooseFrame", () => {
 
   it("splits on the average position across samples", () => {
     const f = chooseFrame([[face(0.2), face(0.8)], [face(0.3), face(0.7)]], src, out);
-    expect(f).toEqual(splitAt({ x: 0.25, y: 0.375 }, { x: 0.75, y: 0.375 }, src, out));
+    expect(f).toEqual(splitAt({ x: 0.25, y: 0.375, h: 0.25 }, { x: 0.75, y: 0.375, h: 0.25 }, src, out));
     expect(samplesDisagree([[face(0.2), face(0.8)], [face(0.3), face(0.7)]])).toBe(false);
   });
 });

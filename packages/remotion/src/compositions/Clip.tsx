@@ -64,7 +64,7 @@ function Footage({ plan, src }: ClipProps) {
                 </div>
               </>
             ) : (
-              video(cover(f.x ?? 0.5, f.y ?? 0.5))
+              video(zoomed(f.x ?? 0.5, f.y ?? 0.5, f.zoom ?? 1))
             )}
             {!c.muted && c.audioFrom !== undefined ? <Audio src={src} trimBefore={Math.round(c.audioFrom * fps)} playbackRate={rate} volume={volume} /> : null}
           </Sequence>

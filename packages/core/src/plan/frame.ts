@@ -42,10 +42,28 @@ function windowPos(c: number, scaled: number, box: number, anchor = 0.5): number
   return Math.round(Math.min(1, Math.max(0, (c * scaled - box * anchor) / (scaled - box))) * 1000) / 1000;
 }
 
-/** Crop window that centres source x `cx` (0..1) in an output frame `out`. */
-export function cropAt(cx: number, src: Size, out: Size): Frame {
+/** Share of a frame's (or split half's) height a face should fill, as in hand-made vertical clips. */
+export const FACE_SHARE = 0.3;
+
+/** Zoom (1..`max`) that makes a face `h` (fraction of source height) fill FACE_SHARE of a box `boxH` px tall at scale `k`. */
+function faceZoom(h: number | undefined, srcH: number, k: number, boxH: number, max = 3): number {
+  if (!h) return 1;
+  return Math.min(max, Math.max(1, (FACE_SHARE * boxH) / (h * srcH * k)));
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Crop window that centres source point `cx` (0..1) in an output frame `out`. With a face height `h` (fraction of
+ * the source height) and its centre `cy`, a small face is zoomed in on (up to 2×, and never so far that people
+ * `span` of the source width apart leave the frame) and kept in the upper part of the frame.
+ */
+export function cropAt(cx: number, src: Size, out: Size, face?: { h: number; cy: number; span?: number }): Frame {
   const k = Math.max(out.width / src.width, out.height / src.height);
-  return { mode: "crop", x: windowPos(cx, src.width * k, out.width) };
+  const room = face?.span ? (visibleWidth(src, out) * 0.9) / face.span : 2;
+  const zoom = r2(Math.max(1, Math.min(room, faceZoom(face?.h, src.height, k, out.height * 0.6, 2))));
+  if (zoom <= 1.05 || !face) return { mode: "crop", x: windowPos(cx, src.width * k, out.width) };
+  return { mode: "crop", zoom, x: windowPos(cx, src.width * k * zoom, out.width), y: windowPos(face.cy, src.height * k * zoom, out.height, 0.35) };
 }
 
 /** Fraction of the source width a cover crop shows in `out`. */
@@ -56,14 +74,16 @@ export function visibleWidth(src: Size, out: Size): number {
 
 /**
  * Split screen: subject A (source centre ax, ay) on the top half, B on the bottom, zoomed so each half shows
- * about one subject (at most `dx` of the source width, at least 30%).
+ * one subject: at most their distance apart (at least 30% of the width), and with face heights `h`, close enough
+ * that the bigger face fills FACE_SHARE of its half.
  */
-export function splitAt(a: { x: number; y: number }, b: { x: number; y: number }, src: Size, out: Size): Frame {
+export function splitAt(a: { x: number; y: number; h?: number }, b: { x: number; y: number; h?: number }, src: Size, out: Size): Frame {
   const half = { width: out.width, height: out.height / 2 };
   const k = Math.max(half.width / src.width, half.height / src.height);
   const vis = Math.min(1, half.width / (src.width * k));
   const target = Math.min(vis, Math.max(0.3, Math.abs(a.x - b.x) * 0.9));
-  const zoom = Math.round(Math.min(3, Math.max(1, vis / target)) * 100) / 100;
+  const h = Math.max(a.h ?? 0, b.h ?? 0) || undefined;
+  const zoom = r2(Math.min(3, Math.max(1, vis / target, faceZoom(h, src.height, k, half.height))));
   const sw = src.width * k * zoom;
   const sh = src.height * k * zoom;
   return {
@@ -102,7 +122,7 @@ export function boxesOf(b: Box, src: Size, out: Size, f: Frame): Box[] {
     return [r];
   }
   if (f.mode === "crop") {
-    const k = Math.max(W / src.width, H / src.height);
+    const k = Math.max(W / src.width, H / src.height) * (f.zoom ?? 1);
     const { top: _, ...r } = map(k, (src.width * k - W) * (f.x ?? 0.5), (src.height * k - H) * (f.y ?? 0.5), W, H, 0);
     return [r];
   }
