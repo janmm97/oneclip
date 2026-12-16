@@ -107,7 +107,7 @@ A static centre crop of a two-person table misses both faces: check the preview.
 
 **Captions.**
 - Always caption (80 % of top clips; most viewers start muted). One caption system only: never burned-in captions plus platform auto-captions.
-- Kinetic style for clips: **1–3 words on screen**, the keyword highlighted. That is `captionPreset: "bold-pop"`; `karaoke` highlights word by word; `clean` is the calm subtitle style for tutorials, slides and accessibility. Put the words that carry the clip in `emphasis`.
+- Kinetic style for clips: **1–3 words on screen**, the keyword highlighted. That is `captionPreset: "bold-pop"`; `karaoke` highlights word by word; `clean` is the calm subtitle style for tutorials, slides and accessibility. Streams with a facecam: `streamer` (1–3 white words on the seam). Fast visual edits where the picture tells the story: `keywords` (only the words in `emphasis`). `none` is for clips with their own burned-in captions, or raw IRL moments. Put the words that carry the clip in `emphasis`.
 - Readable: 12–17 characters per second is comfortable, 20 is the ceiling. Bold sans-serif, high contrast (outline, shadow or a 60–80 % box). Caps for emphasis only (the Hormozi style is all caps; pick one and be consistent).
 - Never cover the mouth or hands, and never let the last word touch the right edge.
 

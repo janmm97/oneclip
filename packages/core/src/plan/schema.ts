@@ -8,7 +8,7 @@ import { z } from "zod";
 
 export const LAYOUTS = ["crop-center", "blur-background"] as const;
 export const CROP_MODES = ["center", "left-third", "right-third"] as const;
-export const CAPTION_PRESETS = ["bold-pop", "clean", "karaoke"] as const;
+export const CAPTION_PRESETS = ["bold-pop", "clean", "karaoke", "streamer", "keywords", "none"] as const;
 export const TRANSITION_PRESETS = ["none", "fade", "punch-in"] as const;
 export const TEMPLATES = ["podcast-short", "educational-short", "storytelling-short"] as const;
 

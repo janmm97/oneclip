@@ -1,6 +1,6 @@
-import type { CSSProperties } from "react";
+import { useMemo, type CSSProperties } from "react";
 import { AbsoluteFill, Audio, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
-import { CAPTION_STYLES, frameOf, panesOf, type Caption, type EditPlan } from "@oneclip/core/browser";
+import { CAPTION_STYLES, frameOf, HOOK_COLOR, hookTitle, isAmount, MONEY_COLOR, panesOf, shownCaptions, type EditPlan } from "@oneclip/core/browser";
 
 export interface ClipProps {
   plan: EditPlan;
@@ -97,8 +97,14 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
   const { fps, height } = useVideoConfig();
   const t = frame / fps;
   const st = CAPTION_STYLES[plan.editing.captionPreset];
-  const page: Caption | undefined = plan.captions.find((c) => t >= c.start && t < c.end);
-  if (!page) return null;
+  const pages = useMemo(() => shownCaptions(plan), [plan]);
+  const hook = useMemo(() => hookTitle(plan), [plan]);
+  const opening = hook && t < hook.until ? hook : undefined;
+  const page = opening ? undefined : pages.find((c) => t >= c.start && t < c.end);
+  const y = opening?.y ?? page?.y;
+  if (y === undefined) return null;
+  const keywords = plan.editing.captionPreset === "keywords";
+  const enter = keywords && page ? interpolate(t - page.start, [0, 0.09], [0.75, 1], { extrapolateRight: "clamp" }) : 1;
   const size = Math.round(height * st.size * 0.85);
   return (
     // Centred on `y` of the frame height (a %-padding would be % of the width and put captions over faces).
@@ -107,8 +113,8 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
         style={{
           position: "absolute",
           left: "50%",
-          top: `${(page.y ?? st.y) * 100}%`,
-          transform: "translate(-50%, -50%)",
+          top: `${y * 100}%`,
+          transform: `translate(-50%, -50%) scale(${enter})`,
           width: "max-content",
           maxWidth: "84%",
           textAlign: "center",
@@ -125,9 +131,14 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
           borderRadius: boxed ? "0.3em" : undefined,
         }}
       >
-        {page.words.map((w, i) => {
+        {opening?.lines.map((l, i) => (
+          <div key={l} style={{ color: i ? undefined : assToCss(HOOK_COLOR), fontStyle: i ? undefined : "italic" }}>
+            {l}
+          </div>
+        ))}
+        {page?.words.map((w, i) => {
           const next = page.words[i + 1];
-          const active = t >= w.start && t < (next ? next.start : page.end);
+          const active = !st.still && t >= w.start && t < (next ? next.start : page.end);
           const pop = active ? interpolate(t - w.start, [0, 0.08], [1.0, 1.08], { extrapolateRight: "clamp" }) : 1;
           return (
             <span
@@ -136,8 +147,8 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
                 display: "inline-block",
                 // Emphasis is a real size (layout makes room); a scale() would overlap the next word.
                 margin: "0 0.16em",
-                fontSize: w.emphasis ? "1.15em" : undefined,
-                color: active ? assToCss(st.highlight) : undefined,
+                fontSize: w.emphasis && !st.still ? "1.15em" : undefined,
+                color: active ? assToCss(st.highlight) : keywords && isAmount(w.text) ? assToCss(MONEY_COLOR) : undefined,
                 transform: `scale(${pop})`,
               }}
             >
@@ -195,7 +206,7 @@ export function Clip(props: ClipProps) {
         <AbsoluteFill style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.65) 100%)" }} />
       )}
       {plan.template === "educational-short" && <Progress />}
-      <Title text={plan.title} until={plan.template === "educational-short" ? end : 2.5} />
+      {!CAPTION_STYLES[plan.editing.captionPreset].still && <Title text={plan.title} until={plan.template === "educational-short" ? end : 2.5} />}
       <Captions plan={plan} boxed={plan.template === "educational-short"} />
     </AbsoluteFill>
   );

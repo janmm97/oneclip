@@ -22,7 +22,7 @@ export const toEdit = (d: Draft): ManualEdit => ({
   captions: Object.entries(d.captions).map(([index, text]) => ({ index: Number(index), text })),
 });
 
-const PRESET_NAMES: Record<(typeof CAPTION_PRESETS)[number], string> = { "bold-pop": "Bold pop", clean: "Clean", karaoke: "Karaoke" };
+const PRESET_NAMES: Record<(typeof CAPTION_PRESETS)[number], string> = { "bold-pop": "Bold pop", clean: "Clean", karaoke: "Karaoke", streamer: "Streamer (on the seam)", keywords: "Key words only", none: "No captions" };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function Slider({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void }) {
