@@ -53,6 +53,20 @@ const CAPTIONS = [
   ["original", "Same language as the video"],
   ["off", "No subtitles"],
 ] as const;
+const EDITS = [
+  ["auto", "Match the kind of video"],
+  ["streamer", "Streamer: your facecam over the game"],
+  ["irl", "IRL: long takes with punch-ins"],
+  ["general", "Fast: quick cuts and key words"],
+  ["classic", "Classic"],
+] as const;
+const EDIT_HINTS: Record<string, string> = {
+  auto: "Streams and gameplay get the streamer edit, vlogs and sports the IRL one, podcasts, talks and music the classic one, other footage the fast one.",
+  streamer: "Your facecam on top, the game below, short captions where they meet. The camera goes in every few seconds.",
+  irl: "Few cuts and no captions. The picture goes in on the big moments and ends on a close-up.",
+  general: "The picture changes about every second. Only amounts and key words show on screen.",
+  classic: "Captions for every word, cuts at the pauses and small zooms.",
+};
 const CONTENT = [["auto", "Let OneClip guess"], ...Object.entries(CONTENT_TYPES).map(([k, v]) => [k, k === "footage" ? "Other" : v.label] as const)] as const;
 const PLANNERS = [
   ["auto", "Automatic"],
@@ -68,7 +82,7 @@ export function NewProject() {
   const [source, setSource] = useState("");
   const [meta, setMeta] = useState<YouTubeMeta>();
   const [authorized, setAuthorized] = useState(false);
-  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", captions: "english", content: "auto", ratios: ["9:16"] as Ratio[] });
+  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
   const [busy, setBusy] = useState<"meta" | "go">();
   const [error, setError] = useState<string>();
   const [needsTick, setNeedsTick] = useState(false);
@@ -198,6 +212,9 @@ export function NewProject() {
         <Row label="Caption style">
           <Segmented label="Caption style" options={RENDERERS} value={s.renderer} onChange={(renderer) => setS({ ...s, renderer })} />
         </Row>
+        <Field label="Edit style" hint={EDIT_HINTS[s.editStyle]}>
+          <Select options={EDITS} value={s.editStyle} onChange={(e) => setS({ ...s, editStyle: e.target.value })} />
+        </Field>
         <Field label="Subtitles" hint="English uses the video's own English subtitles when it has them, otherwise OneClip translates the words on this computer.">
           <Select options={CAPTIONS} value={s.captions} onChange={(e) => setS({ ...s, captions: e.target.value })} />
         </Field>

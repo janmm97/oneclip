@@ -254,7 +254,7 @@ export async function reviewRender(
   let score: number | undefined;
   if (o.reviewer && frames.length) {
     const cuts = cutStarts(o.plan)
-      .map((s, i) => `shot ${i + 1} from ${s.toFixed(1)} s: ${o.plan.cuts[i]?.frame?.mode ?? o.plan.editing.cropMode}`)
+      .map((s, i) => `shot ${i + 1} from ${s.toFixed(1)} s: ${o.plan.cuts[i]?.frame?.mode ?? o.plan.editing.cropMode}${o.plan.cuts[i]?.close ? " (close-up on purpose)" : ""}`)
       .join("; ");
     const context = `Clip "${o.plan.title}", ${o.plan.output.width}×${o.plan.output.height}, ${o.plan.outputDuration.toFixed(1)} s. Shots: ${cuts}. ${shownCaptions(o.plan).length ? "Has burned-in captions." : "No captions."}`;
     try {

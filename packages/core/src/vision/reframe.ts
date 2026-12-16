@@ -1,4 +1,4 @@
-import { camAt, cropAt, splitAt, visibleWidth } from "../plan/frame.ts";
+import { camAt, closeUp, cropAt, splitAt, visibleWidth } from "../plan/frame.ts";
 import type { EditPlan, Frame } from "../plan/schema.ts";
 import { runProcess } from "../proc.ts";
 import { findCams } from "./facecam.ts";
@@ -103,7 +103,7 @@ function stretches(cuts: Cut[], bridge = 5): { start: number; end: number }[] {
  * fills the frame: a `blur-background` layout an agent picked becomes `crop-center`, and if face detection
  * fails the cuts stay centre-cropped (the failure is reported through `onStep`). Returns the faces per cut
  * for caption placement. With `facecam` (streams and gameplay), a shot with a webcam overlay gets the streamer
- * layout instead: the cam on top, the game below (see `camAt`).
+ * layout instead: the cam on top, the game below (see `camAt`). A `close` cut goes in on its subject.
  */
 export async function smartReframe(
   plan: EditPlan,
@@ -137,7 +137,12 @@ export async function smartReframe(
     for (const [i, { c, samples }] of pieces.entries()) {
       faces.push(samples.flat());
       const cam = c.frame ? undefined : cams[i];
-      const frame = c.frame ?? (cam ? camAt(cam.box, cam.face, src, plan.output) : chooseFrame(samples, src, plan.output));
+      const chosen = () => {
+        if (cam) return camAt(cam.box, cam.face, src, plan.output, c.close);
+        const f = chooseFrame(samples, src, plan.output);
+        return c.close ? closeUp(f, samples.flat(), src, plan.output) : f;
+      };
+      const frame = c.frame ?? chosen();
       o.onStep?.(`Shot ${i + 1}: ${cam ? "facecam on top, game below" : frame.mode === "split" ? "split screen" : frame.mode === "fit" ? "fit the whole shot" : frame.zoom ? "zoom in on the subject" : "follow the subject"}`);
       framed.push({ ...c, frame });
     }

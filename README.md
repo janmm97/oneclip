@@ -113,13 +113,24 @@ Want to try it without your own footage? `pnpm sample` makes a synthetic test vi
 
 **Where your clips go.** Every 1080p clip is saved automatically in the `clips/` folder inside your OneClip folder, one subfolder per video: `clips/<video-title>-<id>/01-<clip-title>.mp4`, `02-…`, in rank order. You don't need to pick or create a folder; it's made on first use and git-ignored. Set `ONECLIP_CLIPS_DIR` to save them somewhere else. Quick previews stay in `.oneclip`.
 
+**Edit styles.** OneClip finishes each clip in the style its kind of video is usually posted in. **Edit style** picks one by hand:
+
+| Style | Used by default for | What you get |
+|---|---|---|
+| Streamer | streams, gameplay | Facecam on top, game below, 1–3 white words at a time where they meet, and the camera goes in about every 3 seconds |
+| IRL | vlogs, sports | Long takes with their pauses kept, no captions, a hard punch-in now and then, and a close-up at the end |
+| Fast (`general`) | other footage | Wide and close change about every second, with only amounts and key words on screen |
+| Classic | podcasts, talks, music, film | Captions for every word, cuts at the pauses and small zooms |
+
+A caption look or template you choose yourself wins over the style's. A translated video always keeps its captions. Punch-ins crop into the picture, so a 1080p source or better looks best.
+
 ## Command line
 
 | Command | What it does |
 |---|---|
 | `pnpm run setup [--skip-python] [--model base]` | First-run setup (see above) |
 | `pnpm run doctor [--test-jev]` | Checks Node, FFmpeg, libass, One, TypeSafe, Jev, transcription, editing agent, Remotion |
-| `pnpm clip <video> [--preset standard] [--top 5] [--candidates 24] [--planner auto] [--renderer remotion] [--quality final] [--captions english\|original\|off] [--content auto\|music_video\|podcast\|gameplay\|…] [--no-render]` | The whole pipeline without the UI |
+| `pnpm clip <video> [--preset standard] [--top 5] [--candidates 24] [--planner auto] [--renderer remotion] [--quality final] [--captions english\|original\|off] [--content auto\|music_video\|podcast\|gameplay\|…] [--style auto\|classic\|streamer\|irl\|general] [--no-render]` | The whole pipeline without the UI |
 | `pnpm clip <video> --vision agent\|off` | Whether your agent describes the shots (see [Editing with your agent](#editing-with-your-agent)) |
 | `pnpm run edit --plan edit.json (--project <id> \| --source video.mp4) [--ratio 9:16,16:9] [--quality preview] [--dry-run]` | Render an edit plan your agent (or you) wrote: shot order, borrowed audio, speed, mutes, audio bed |
 | `pnpm eval:hooks [--dry] [--feedback] [--json]` | Runs Jev over `datasets/` and reports precision@K, ranking agreement, strong-hook recall and false-positive rate |

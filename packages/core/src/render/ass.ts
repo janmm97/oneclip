@@ -124,6 +124,15 @@ export function assEscape(text: string): string {
   return text.replace(/[{}\\]/g, "").replace(/[\r\n]+/g, " ");
 }
 
+/** How far to shrink a page so its longest word stays inside the caption width: neither renderer breaks a word. */
+export function captionFit(plan: EditPlan, texts: string[]): number {
+  const st = CAPTION_STYLES[plan.editing.captionPreset];
+  // Arial Black's glyph widths in em, rounded up: narrow, wide, the rest.
+  const ems = (w: string) => [...(st.upper ? w.toUpperCase() : w)].reduce((sum, c) => sum + (/[Iijl1.,'!:;|]/.test(c) ? 0.4 : /[MWmw%@]/.test(c) ? 1 : 0.8), 0);
+  const longest = Math.max(1, ...texts.flatMap((t) => t.split(/\s+/)).map(ems));
+  return Math.min(1, (0.84 * plan.output.width) / (longest * plan.output.height * st.size * 0.85));
+}
+
 /**
  * Word-highlight captions as ASS: one event per spoken word, showing the whole
  * caption page with the current word highlighted (emphasised words stay bigger).
@@ -160,8 +169,10 @@ export function buildAss(plan: EditPlan): string {
     const pos = `{${at(page.y)}}`;
     if (st.still) {
       const text = page.words.map((w) => `${plan.editing.captionPreset === "keywords" ? `{\\c${isAmount(w.text) ? MONEY_COLOR : st.primary}}` : ""}${assEscape(st.upper ? w.text.toUpperCase() : w.text)}`).join(" ");
+      const fit = Math.floor(100 * captionFit(plan, page.words.map((w) => w.text)));
+      const scale = (k: number) => `\\fscx${Math.round(fit * k)}\\fscy${Math.round(fit * k)}`;
       // Key words pop in; seam captions just change.
-      line(page.start, page.end, `{${at(page.y)}${plan.editing.captionPreset === "keywords" ? "\\fscx75\\fscy75\\t(0,90,\\fscx100\\fscy100)" : ""}}${text}`);
+      line(page.start, page.end, `{${at(page.y)}${plan.editing.captionPreset === "keywords" ? `${scale(0.75)}\\t(0,90,${scale(1)})` : fit < 100 ? scale(1) : ""}}${text}`);
       continue;
     }
     page.words.forEach((w, i) => {

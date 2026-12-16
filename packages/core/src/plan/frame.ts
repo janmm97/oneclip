@@ -5,13 +5,17 @@ export const CROP_X = { center: 0.5, "left-third": 0.2, "right-third": 0.8 } as 
 /** Default vertical position of a split half's window: a little above centre, where heads usually are. */
 export const SPLIT_Y = 0.4;
 
+/** How far a `close` shot goes in on a crop, when the face leaves room for it. */
+const CLOSE_ZOOM = 1.6;
+
 type Cut = EditPlan["cuts"][number];
 
 /** How a cut fills the frame: its own `frame`, else the plan's layout and crop mode. */
 export function frameOf(cut: Cut, plan: EditPlan): Required<Pick<Frame, "mode">> & Frame {
   if (cut.frame) return cut.frame;
   if (plan.editing.layout === "blur-background") return { mode: "fit" };
-  return { mode: "crop", x: CROP_X[cut.cropMode ?? plan.editing.cropMode] };
+  const x = CROP_X[cut.cropMode ?? plan.editing.cropMode];
+  return cut.close ? { mode: "crop", x, y: SPLIT_Y, zoom: CLOSE_ZOOM } : { mode: "crop", x };
 }
 
 interface Size {
@@ -64,6 +68,24 @@ export function cropAt(cx: number, src: Size, out: Size, face?: { h: number; cy:
   const zoom = r2(Math.max(1, Math.min(room, faceZoom(face?.h, src.height, k, out.height * 0.6, 2))));
   if (zoom <= 1.05 || !face) return { mode: "crop", x: windowPos(cx, src.width * k, out.width) };
   return { mode: "crop", zoom, x: windowPos(cx, src.width * k * zoom, out.width), y: windowPos(face.cy, src.height * k * zoom, out.height, 0.35) };
+}
+
+/**
+ * A punch-in on a crop: closer on the biggest face (or the middle of the shot), but a face never fills more than
+ * about 45% of the height unless it already did. Splits and fitted shots stay as they are.
+ */
+export function closeUp(frame: Frame, faces: Box[], src: Size, out: Size): Frame {
+  if (frame.mode !== "crop") return frame;
+  const was = frame.zoom ?? 1;
+  const k = Math.max(out.width / src.width, out.height / src.height);
+  const height = (f: Box) => f.y1 - f.y0;
+  const face = faces.length ? faces.reduce((a, b) => (height(b) > height(a) ? b : a)) : undefined;
+  const grow = face ? Math.min(CLOSE_ZOOM, Math.max(1.2, (0.45 * out.height) / (height(face) * src.height * k * was))) : CLOSE_ZOOM;
+  const zoom = r2(Math.min(MAX_ZOOM, was * grow));
+  const mid = (pos: number | undefined, size: number, box: number) => ((size * k * was - box) * (pos ?? 0.5) + box / 2) / (size * k * was);
+  const cx = face ? (face.x0 + face.x1) / 2 : mid(frame.x, src.width, out.width);
+  const cy = face ? (face.y0 + face.y1) / 2 : mid(frame.y, src.height, out.height);
+  return { mode: "crop", zoom, x: windowPos(cx, src.width * k * zoom, out.width), y: windowPos(cy, src.height * k * zoom, out.height, face ? 0.38 : 0.5) };
 }
 
 /** Fraction of the source width a cover crop shows in `out`. */
