@@ -1,6 +1,7 @@
-import { cropAt, splitAt, visibleWidth } from "../plan/frame.ts";
+import { camAt, cropAt, splitAt, visibleWidth } from "../plan/frame.ts";
 import type { EditPlan, Frame } from "../plan/schema.ts";
 import { runProcess } from "../proc.ts";
+import { findCams } from "./facecam.ts";
 import { type FaceBox, facesAt } from "./faces.ts";
 
 type Cut = EditPlan["cuts"][number];
@@ -101,11 +102,12 @@ function stretches(cuts: Cut[], bridge = 5): { start: number; end: number }[] {
  * agent's or user's `frame` wins), and only when the source is wider than the frame. A wide source always
  * fills the frame: a `blur-background` layout an agent picked becomes `crop-center`, and if face detection
  * fails the cuts stay centre-cropped (the failure is reported through `onStep`). Returns the faces per cut
- * for caption placement.
+ * for caption placement. With `facecam` (streams and gameplay), a shot with a webcam overlay gets the streamer
+ * layout instead: the cam on top, the game below (see `camAt`).
  */
 export async function smartReframe(
   plan: EditPlan,
-  o: { ffmpeg: string; sourcePath: string; source: Size | null; workDir: string; modelsDir: string; onStep?: (msg: string) => void },
+  o: { ffmpeg: string; sourcePath: string; source: Size | null; workDir: string; modelsDir: string; facecam?: boolean; onStep?: (msg: string) => void },
 ): Promise<{ plan: EditPlan; faces?: FaceBox[][] }> {
   const src = o.source;
   if (!src?.width || !src.height) return { plan };
@@ -128,12 +130,15 @@ export async function smartReframe(
       if (parts.length === 1) pieces.push({ c, samples });
       else for (const p of parts) pieces.push({ c: p, samples: await sample(p) });
     }
+    const tall = plan.output.height / plan.output.width >= 1.2; // a cam pane needs a tall frame
+    const cams = o.facecam && tall ? await findCams(pieces, { ...o, source: src }) : [];
     const faces: FaceBox[][] = [];
     const framed: Cut[] = [];
     for (const [i, { c, samples }] of pieces.entries()) {
       faces.push(samples.flat());
-      const frame = c.frame ?? chooseFrame(samples, src, plan.output);
-      o.onStep?.(`Shot ${i + 1}: ${frame.mode === "split" ? "split screen" : frame.mode === "fit" ? "fit the whole shot" : frame.zoom ? "zoom in on the subject" : "follow the subject"}`);
+      const cam = c.frame ? undefined : cams[i];
+      const frame = c.frame ?? (cam ? camAt(cam.box, cam.face, src, plan.output) : chooseFrame(samples, src, plan.output));
+      o.onStep?.(`Shot ${i + 1}: ${cam ? "facecam on top, game below" : frame.mode === "split" ? "split screen" : frame.mode === "fit" ? "fit the whole shot" : frame.zoom ? "zoom in on the subject" : "follow the subject"}`);
       framed.push({ ...c, frame });
     }
     return { plan: { ...plan, cuts: framed }, faces };

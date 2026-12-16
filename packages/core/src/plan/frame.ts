@@ -1,4 +1,4 @@
-import { outputFor, type EditPlan, type Frame, type Ratio } from "./schema.ts";
+import { MAX_ZOOM, outputFor, type EditPlan, type Frame, type Ratio } from "./schema.ts";
 
 /** Crop-window position for the old crop modes (0 = left edge, 1 = right edge). */
 export const CROP_X = { center: 0.5, "left-third": 0.2, "right-third": 0.8 } as const;
@@ -96,6 +96,34 @@ export function splitAt(a: { x: number; y: number; h?: number }, b: { x: number;
   };
 }
 
+/** Height share of the facecam pane in a streamer layout: cam on top, game below, caption on the seam. */
+export const CAM_SEAM = 0.36;
+
+/**
+ * Streamer layout: the facecam `box` (source fractions) fills the top pane, the rest of the picture the bottom one.
+ * `face` keeps the streamer's face in the pane when the box is wider or taller than the pane. `close` goes in on the
+ * face and gives the cam more room. The bottom pane moves sideways a little when the cam would show in it again.
+ */
+export function camAt(box: Box, face: Box, src: Size, out: Size, close = false): Frame {
+  const seam = close ? 0.46 : CAM_SEAM;
+  const top = { width: out.width, height: Math.round(out.height * seam) };
+  const k = Math.max(top.width / src.width, top.height / src.height);
+  // Cover the pane with the box, never past its edges, plus 2% so its border stays out.
+  const cover = Math.max(top.width / ((box.x1 - box.x0) * src.width * k), top.height / ((box.y1 - box.y0) * src.height * k)) * 1.02;
+  const zoom = r2(Math.min(MAX_ZOOM, Math.max(1, close ? cover * 1.25 : cover)));
+  const centre = (lo: number, hi: number, at: number, pane: number, size: number) => {
+    const half = pane / (size * k * zoom) / 2;
+    return hi - lo <= half * 2 ? (lo + hi) / 2 : Math.min(hi - half, Math.max(lo + half, at));
+  };
+  const cx = centre(box.x0, box.x1, (face.x0 + face.x1) / 2, top.width, src.width);
+  const cy = centre(box.y0, box.y1, (face.y0 + face.y1) / 2, top.height, src.height);
+  const low = { width: out.width, height: out.height - top.height };
+  const half = visibleWidth(src, low) / 2;
+  const x2 = (box.x0 + box.x1) / 2 < 0.5 ? Math.max(0.5, Math.min(0.62, box.x1 + half)) : Math.min(0.5, Math.max(0.38, box.x0 - half));
+  const lowWidth = src.width * Math.max(low.width / src.width, low.height / src.height);
+  return { mode: "split", seam, zoom, x: windowPos(cx, src.width * k * zoom, top.width), y: windowPos(cy, src.height * k * zoom, top.height), zoom2: 1, x2: windowPos(x2, lowWidth, low.width), y2: 0.5 };
+}
+
 interface Box {
   x0: number;
   y0: number;
@@ -109,31 +137,35 @@ interface Box {
  */
 export function boxesOf(b: Box, src: Size, out: Size, f: Frame): Box[] {
   const { width: W, height: H } = out;
-  const map = (k: number, ox: number, oy: number, bw: number, bh: number, top: number) => ({
+  const map = (k: number, ox: number, oy: number, bw: number, bh: number) => ({
     x0: (b.x0 * src.width * k - ox) / bw,
     x1: (b.x1 * src.width * k - ox) / bw,
     y0: (b.y0 * src.height * k - oy) / bh,
     y1: (b.y1 * src.height * k - oy) / bh,
-    top,
   });
   if (f.mode === "fit") {
     const k = Math.min(W / src.width, H / src.height);
-    const { top: _, ...r } = map(k, -(W - src.width * k) / 2, -(H - src.height * k) / 2, W, H, 0);
-    return [r];
+    return [map(k, -(W - src.width * k) / 2, -(H - src.height * k) / 2, W, H)];
   }
   if (f.mode === "crop") {
     const k = Math.max(W / src.width, H / src.height) * (f.zoom ?? 1);
-    const { top: _, ...r } = map(k, (src.width * k - W) * (f.x ?? 0.5), (src.height * k - H) * (f.y ?? 0.5), W, H, 0);
-    return [r];
+    return [map(k, (src.width * k - W) * (f.x ?? 0.5), (src.height * k - H) * (f.y ?? 0.5), W, H)];
   }
-  const h = H / 2;
-  const k = Math.max(W / src.width, h / src.height) * (f.zoom ?? 1);
-  const sw = src.width * k;
-  const sh = src.height * k;
+  return panesOf(f, out)
+    .map(({ top, height, zoom, x, y }) => {
+      const k = Math.max(W / src.width, height / src.height) * zoom;
+      const r = map(k, (src.width * k - W) * x, (src.height * k - height) * y, W, height);
+      return { r, top: top / H, share: height / H };
+    })
+    .filter(({ r }) => r.y1 > 0 && r.y0 < 1)
+    .map(({ r, top, share }) => ({ x0: r.x0, x1: r.x1, y0: top + Math.max(0, r.y0) * share, y1: top + Math.min(1, r.y1) * share }));
+}
+
+/** The two panes of a split, in output pixels: where each starts, how tall it is, and its window. Both renderers draw these. */
+export function panesOf(f: Frame, out: Size): { top: number; height: number; zoom: number; x: number; y: number }[] {
+  const seam = Math.round((out.height * (f.seam ?? 0.5)) / 2) * 2;
   return [
-    map(k, (sw - W) * (f.x ?? 0.5), (sh - h) * (f.y ?? SPLIT_Y), W, h, 0),
-    map(k, (sw - W) * (f.x2 ?? 0.5), (sh - h) * (f.y2 ?? SPLIT_Y), W, h, 0.5),
-  ]
-    .filter((r) => r.y1 > 0 && r.y0 < 1)
-    .map((r) => ({ x0: r.x0, x1: r.x1, y0: r.top + Math.max(0, r.y0) / 2, y1: r.top + Math.min(1, r.y1) / 2 }));
+    { top: 0, height: seam, zoom: f.zoom ?? 1, x: f.x ?? 0.5, y: f.y ?? SPLIT_Y },
+    { top: seam, height: out.height - seam, zoom: f.zoom2 ?? f.zoom ?? 1, x: f.x2 ?? 0.5, y: f.y2 ?? SPLIT_Y },
+  ];
 }
