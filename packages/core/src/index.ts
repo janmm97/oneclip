@@ -21,6 +21,7 @@ export * from "./media/ffmpeg.ts";
 export * from "./media/source.ts";
 export * from "./vision/scenes.ts";
 export * from "./vision/faces.ts";
+export * from "./vision/facecam.ts";
 export * from "./vision/reframe.ts";
 export * from "./render/types.ts";
 export * from "./render/ass.ts";

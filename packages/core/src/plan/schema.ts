@@ -17,15 +17,19 @@ export const FRAME_MODES = ["crop", "fit", "split"] as const;
 const Frac = z.number().min(0).max(1);
 /**
  * A shot's framing. `x`/`y` place the crop window (0 = left/top edge of the scaled picture, 1 = right/bottom),
- * the same meaning as CSS object-position. `split`: top half uses x/y, bottom half x2/y2, both zoomed by `zoom`.
+ * the same meaning as CSS object-position. `split`: the top pane uses x/y/zoom, the bottom one x2/y2/zoom2 (`zoom`
+ * when left out); `seam` is where they meet (fraction of the height, the middle when left out).
  */
+export const MAX_ZOOM = 8;
 export const FrameSchema = z.object({
   mode: z.enum(FRAME_MODES),
   x: Frac.optional(),
   y: Frac.optional(),
   x2: Frac.optional(),
   y2: Frac.optional(),
-  zoom: z.number().min(1).max(3).optional(),
+  zoom: z.number().min(1).max(MAX_ZOOM).optional(),
+  zoom2: z.number().min(1).max(MAX_ZOOM).optional(),
+  seam: z.number().min(0.2).max(0.8).optional(),
 });
 export type Frame = z.infer<typeof FrameSchema>;
 

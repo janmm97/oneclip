@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { AbsoluteFill, Audio, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
-import { CAPTION_STYLES, frameOf, SPLIT_Y, type Caption, type EditPlan } from "@oneclip/core/browser";
+import { CAPTION_STYLES, frameOf, panesOf, type Caption, type EditPlan } from "@oneclip/core/browser";
 
 export interface ClipProps {
   plan: EditPlan;
@@ -54,15 +54,12 @@ function Footage({ plan, src }: ClipProps) {
                 {video({ position: "absolute", width: "100%", height: "100%", objectFit: "contain" })}
               </>
             ) : f.mode === "split" ? (
-              // Same maths as FFmpeg: cover each half, zoom, then place the window at x/y.
-              <>
-                <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "50%", overflow: "hidden" }}>
-                  {video(zoomed(f.x ?? 0.5, f.y ?? SPLIT_Y, f.zoom ?? 1))}
+              // Same maths as FFmpeg: cover each pane, zoom, then place the window at x/y. One pane carries the sound.
+              panesOf(f, plan.output).map((p, n) => (
+                <div key={n} style={{ position: "absolute", left: 0, top: p.top, width: "100%", height: p.height, overflow: "hidden" }}>
+                  {video(zoomed(p.x, p.y, p.zoom), n === 0)}
                 </div>
-                <div style={{ position: "absolute", left: 0, top: "50%", width: "100%", height: "50%", overflow: "hidden" }}>
-                  {video(zoomed(f.x2 ?? 0.5, f.y2 ?? SPLIT_Y, f.zoom ?? 1), false)}
-                </div>
-              </>
+              ))
             ) : (
               video(zoomed(f.x ?? 0.5, f.y ?? 0.5, f.zoom ?? 1))
             )}

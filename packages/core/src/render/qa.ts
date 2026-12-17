@@ -278,6 +278,8 @@ export async function reviewRender(
  */
 function refit(frame: Frame, src: { width: number; height: number }, out: { width: number; height: number }): Frame | undefined {
   if (frame.mode === "split") {
+    // Facecam layout: the top pane is a small corner of the picture, so fall back to the scene itself.
+    if (frame.seam) return cropAt(0.5, src, out);
     const half = { width: out.width, height: out.height / 2 };
     const sw = src.width * Math.max(half.width / src.width, half.height / src.height) * (frame.zoom ?? 1);
     return cropAt(((frame.x ?? 0.5) * (sw - half.width) + half.width / 2) / sw, src, out);
