@@ -400,6 +400,9 @@ export async function planClip(
 
 // ---------- render ----------
 
+/** Streams and gameplay often carry a webcam overlay; other videos aren't searched for one. */
+const hasFacecam = (info: unknown) => ["stream", "gameplay"].includes((info as { content?: { type?: string } } | null)?.content?.type ?? "");
+
 export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
   const { db, cfg } = deps;
   const project = await db.select().from(projects).where(eq(projects.id, job.projectId)).get();
@@ -416,9 +419,9 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
   const workDir = join(projectDir(cfg, project.id), "work", slug);
   mkdirSync(workDir, { recursive: true });
   const vision = { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: project.sourceInfo as MediaInfo | null, workDir, modelsDir: join(cfg.dataDir, "models") };
-  // Each shot framed on its own: follow the subject, fit a wide shot, or split two people.
+  // Each shot framed on its own: follow the subject, split two people, or put a streamer's facecam over the game.
   await updateJob(db, job.id, { stage: "render", progress: 0, message: "Reframing shots" });
-  const reframed = await smartReframe(fitted, { ...vision, onStep: (message) => void updateJob(db, job.id, { message }) });
+  const reframed = await smartReframe(fitted, { ...vision, facecam: hasFacecam(project.sourceInfo), onStep: (message) => void updateJob(db, job.id, { message }) });
   // Captions go where no face is, per page, for this frame shape.
   await updateJob(db, job.id, { stage: "render", progress: 0, message: "Placing captions clear of faces" });
   const plan = await faceSafeCaptions(reframed.plan, vision, reframed.faces);
@@ -568,7 +571,7 @@ export async function runEdit(deps: PipelineDeps, job: Job): Promise<void> {
     await step("Finding the shots");
     const workDir = join(projectDir(cfg, project.id), "work", `edit-${clip.rank}`);
     mkdirSync(workDir, { recursive: true });
-    plan = (await smartReframe(plan, { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: info, workDir, modelsDir: join(cfg.dataDir, "models"), onStep: (m) => void step(m) })).plan;
+    plan = (await smartReframe(plan, { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: info, workDir, modelsDir: join(cfg.dataDir, "models"), facecam: hasFacecam(info), onStep: (m) => void step(m) })).plan;
   }
 
   const saved = (() => {

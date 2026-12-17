@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { frameOf, SPLIT_Y } from "../plan/frame.ts";
+import { frameOf, panesOf } from "../plan/frame.ts";
 import type { EditPlan } from "../plan/schema.ts";
 import { runProcess } from "../proc.ts";
 import { buildAss } from "./ass.ts";
@@ -109,15 +109,16 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
         `[fbb${i}][ffs${i}]overlay=(W-w)/2:(H-h)/2,setsar=1[v${i}]`,
       );
     } else {
-      const h = Math.floor(H / 4) * 2;
-      const z = f(fr.zoom ?? 1);
-      const half = (x: number, y: number) =>
-        `scale=${W}:${h}:force_original_aspect_ratio=increase,scale='trunc(iw*${z}/2)*2':'trunc(ih*${z}/2)*2',crop=${W}:${h}:(iw-ow)*${f(x)}:(ih-oh)*${f(y)}`;
+      // Crop the pane's window out of the source, then scale once: a facecam is blown up 4x or more, and scaling twice would blur it.
+      const [top, bottom] = panesOf(fr, plan.output).map((p) => {
+        const k = `(max(${W}/iw,${p.height}/ih)*${f(p.zoom)})`;
+        return `crop='min(iw,${W}/${k})':'min(ih,${p.height}/${k})':(iw-ow)*${f(p.x)}:(ih-oh)*${f(p.y)},scale=${W}:${p.height}`;
+      });
       parts.push(
         `[vs${i}]${v.join(",")},split[st${i}][sb${i}]`,
-        `[st${i}]${half(fr.x ?? 0.5, fr.y ?? SPLIT_Y)}[sto${i}]`,
-        `[sb${i}]${half(fr.x2 ?? 0.5, fr.y2 ?? SPLIT_Y)}[sbo${i}]`,
-        `[sto${i}][sbo${i}]vstack,scale=${W}:${H},setsar=1[v${i}]`,
+        `[st${i}]${top}[sto${i}]`,
+        `[sb${i}]${bottom}[sbo${i}]`,
+        `[sto${i}][sbo${i}]vstack,setsar=1[v${i}]`,
       );
     }
     if (c.muted) {
