@@ -103,24 +103,37 @@ export class OnnxWhisperProvider implements TranscriptionProvider {
     // Transcribe in 30 s windows ourselves so we can report progress.
     const win = 30 * 16_000;
     const words: Transcript["words"] = [];
-    for (let off = 0; off < audio.length; off += win) {
-      const slice = audio.subarray(off, Math.min(audio.length, off + win));
-      const base = off / 16_000;
-      const out = (await asr(slice, { return_timestamps: "word", language: opts.language ?? "en", task: opts.task ?? "transcribe" })) as {
+    const hear = async (from: number, to: number): Promise<Transcript["words"]> => {
+      const out = (await asr(audio.subarray(from, to), { return_timestamps: "word", language: opts.language ?? "en", task: opts.task ?? "transcribe" })) as {
         chunks?: { text: string; timestamp: [number, number | null] }[];
       };
-      const before = words.length;
-      for (const c of out.chunks ?? []) {
+      // Whisper sometimes times a word past the end of a short window, or ends it before it starts.
+      const at = (t: number) => Math.min(to, from + t * 16_000) / 16_000;
+      return (out.chunks ?? []).flatMap((c) => {
         const word = c.text.trim();
-        if (!word) continue;
-        words.push({ word, start: base + c.timestamp[0], end: base + (c.timestamp[1] ?? c.timestamp[0] + 0.3) });
+        const start = at(c.timestamp[0]);
+        return word ? [{ word, start, end: Math.max(start, at(c.timestamp[1] ?? c.timestamp[0] + 0.3)) }] : [];
+      });
+    };
+    for (let off = 0; off < audio.length; off += win) {
+      const end = Math.min(audio.length, off + win);
+      const before = words.length;
+      let heard = await hear(off, end);
+      if (heard.some(stuck)) {
+        // A scream can lock Whisper into one endless "Nooooo" that swallows the window: halves break the loop.
+        const mid = off + Math.floor((end - off) / 2);
+        heard = [...(await hear(off, mid)), ...(await hear(mid, end))].filter((w) => !stuck(w));
       }
+      words.push(...heard);
       if (words.length > before) opts.onWords?.(words.slice(before));
       opts.onProgress?.(Math.min(1, (off + win) / audio.length));
     }
     return { engine: this.name, model: repo.split("/")[1] ?? repo, language: opts.language ?? "en", duration: audio.length / 16_000, words };
   }
 }
+
+/** No spoken word is this long: Whisper is repeating one letter or syllable. Scripts without spaces can come as long runs, so only repeats count. */
+const stuck = (w: { word: string }) => /(.{1,4}?)\1{19,}/u.test(w.word);
 
 /** Reads a 16-bit PCM mono WAV (what OneClip's FFmpeg step writes) into float samples. */
 export function readWav16kMono(path: string): Float32Array {

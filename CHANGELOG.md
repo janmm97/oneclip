@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 - The editor preview always showed a phone (9:16) frame, whatever shape you picked. It now previews in the project's chosen shape, framed the way the render will be (same `planForRatio` as the renderer), with a Shape switcher when you picked more than one.
 - Captions covered faces in the Remotion renderer: the caption offset was a percentage of the frame *width*, so on 9:16 the text sat about a third of the way down, on the speakers' faces. Both renderers now centre each caption page on a height fraction (default lower third: 72%, 76% for `clean`). Emphasised words in Remotion no longer run into the next word.
+- A scream could lock the built-in Whisper (`whisper-onnx`) into one endless "Nooooo" that swallowed up to 30 seconds of speech, so the clip had no captions there. OneClip now transcribes that stretch again in two halves.
 
 ### Added
 - Streamer layout: in streams and gameplay, OneClip finds the facecam in each shot (a steady bordered box around a small face) and puts it on top with the game below, in both renderers. A shot with no facecam is framed as before. Plans can ask for the same layout by hand: a `split` frame takes `seam` (the top pane's share of the height) and `zoom2` (the bottom pane's zoom).
