@@ -4,6 +4,12 @@ import { DURATION_PRESETS } from "../discovery/segment.ts";
 import { CAPTION_PRESETS, RATIOS, TEMPLATES } from "../plan/schema.ts";
 import { MODEL_SIZES } from "../transcription/types.ts";
 
+/**
+ * A model name the user picked for their agent. It goes into the agent's argv, so: plain characters only and never
+ * a leading "-" (it would be read as a flag). Lives here, not in planners.ts, so the browser bundle stays Node-free.
+ */
+export const AGENT_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/;
+
 export const CAPTION_MODES = ["english", "original", "off"] as const;
 
 export const ProjectSettingsSchema = z.object({
@@ -14,6 +20,8 @@ export const ProjectSettingsSchema = z.object({
   model: z.enum(MODEL_SIZES).default("small"),
   language: z.string().regex(/^[a-z]{2,3}$/).optional(),
   planner: z.enum(["auto", "openrouter", "claude-code", "codex", "opencode", "template"]).default("auto"),
+  /** The model the picked agent runs (e.g. claude-opus-5-5, gpt-6.3-astra). Unset: the agent's own default. Ignored for auto. */
+  agentModel: z.string().regex(AGENT_MODEL_RE).optional(),
   renderer: z.enum(["remotion", "ffmpeg"]).default("remotion"),
   template: z.enum(["auto", ...TEMPLATES]).default("auto"),
   captionPreset: z.enum(["auto", ...CAPTION_PRESETS]).default("auto"),
