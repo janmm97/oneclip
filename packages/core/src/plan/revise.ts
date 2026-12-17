@@ -84,8 +84,16 @@ export function applyInstruction(draft: PlanDraft, instruction: string): PlanDra
       s.frame = f;
     };
     // Captions, transitions, zoom punch-ins, title: whole clip.
+    // Only "no captions" itself: "no zoom and bigger captions" or "don't remove the captions" keep them.
+    if (/(?<!\b(?:don'?t|do not|never)\s+)\b(no|without|hide|remove|turn off)\s+(?:the\s+|any\s+|all\s+)?(captions?|subtitles?)\b/.test(t)) {
+      d.captionPreset = "none";
+      understood = true;
+      continue;
+    }
     if (/karaoke/.test(t)) (d.captionPreset = "karaoke"), (understood = true);
     else if (/\bclean\b.*caption|caption.*\b(clean|simple|minimal)\b/.test(t)) (d.captionPreset = "clean"), (understood = true);
+    else if (/\bstreamer\b.*(caption|text|subtitle)/.test(t)) (d.captionPreset = "streamer"), (understood = true);
+    else if (/\bkey ?words?\b/.test(t)) (d.captionPreset = "keywords"), (understood = true);
     else if (/\bbold\b|\bpop\b/.test(t) && /caption|text|subtitle/.test(t)) (d.captionPreset = "bold-pop"), (understood = true);
     const title = raw.trim().match(/\btitle\b\s*(?:to|:|=|as|is)\s*["“']?([^"”]{2,80}?)["”']?$/i);
     if (title) {

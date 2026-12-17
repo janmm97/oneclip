@@ -8,6 +8,7 @@ import { cropAt, frameOf } from "../plan/frame.ts";
 import type { EditPlan, Frame } from "../plan/schema.ts";
 import { redact, runProcess } from "../proc.ts";
 import { facesAt } from "../vision/faces.ts";
+import { captionY, shownCaptions } from "./ass.ts";
 import { resultMessage, visionMessage } from "../vision/scenes.ts";
 
 /**
@@ -255,7 +256,7 @@ export async function reviewRender(
     const cuts = cutStarts(o.plan)
       .map((s, i) => `shot ${i + 1} from ${s.toFixed(1)} s: ${o.plan.cuts[i]?.frame?.mode ?? o.plan.editing.cropMode}`)
       .join("; ");
-    const context = `Clip "${o.plan.title}", ${o.plan.output.width}×${o.plan.output.height}, ${o.plan.outputDuration.toFixed(1)} s. Shots: ${cuts}. ${o.plan.captions.length ? "Has burned-in captions." : "No captions."}`;
+    const context = `Clip "${o.plan.title}", ${o.plan.output.width}×${o.plan.output.height}, ${o.plan.outputDuration.toFixed(1)} s. Shots: ${cuts}. ${shownCaptions(o.plan).length ? "Has burned-in captions." : "No captions."}`;
     try {
       const got = await o.reviewer.review(frames, context);
       issues.push(...got.issues);
@@ -330,7 +331,7 @@ export function fixPlan(
       if (k < 0) k = captions.reduce((b, p, j) => (b < 0 || Math.abs(p.start - i.at) < Math.abs((captions[b] as typeof p).start - i.at) ? j : b), -1);
       const page = captions[k];
       if (page && !moved.has(k)) {
-        page.y = (page.y ?? 0.74) > 0.5 ? 0.2 : 0.76;
+        page.y = (page.y ?? captionY(plan, page.start)) > 0.5 ? 0.2 : 0.76;
         moved.add(k);
         changes.add(`Captions at ${page.start.toFixed(1)} s moved to the ${page.y < 0.5 ? "top" : "bottom"} (${i.kind.replace(/_/g, " ")})`);
       }

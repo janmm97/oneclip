@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CAPTION_STYLES } from "../render/ass.ts";
+import { CAPTION_STYLES, captionY } from "../render/ass.ts";
 import { boxesOf, frameOf } from "../plan/frame.ts";
 import type { EditPlan } from "../plan/schema.ts";
 import { runProcess } from "../proc.ts";
@@ -103,7 +103,7 @@ export function placeCaptions(plan: EditPlan, facesPerCut: FaceBox[][]): EditPla
       .filter((s) => s.start < page.end && s.end > page.start)
       .flatMap((s) => s.faces)
       .map((f) => (zoom > 1 ? { x0: grow(f.x0), y0: grow(f.y0), x1: grow(f.x1), y1: grow(f.y1) } : f));
-    return faces.length ? { ...page, y: pickCaptionY(faces, st.y, half) } : page;
+    return faces.length ? { ...page, y: pickCaptionY(faces, captionY(plan, page.start), half) } : page;
   });
   return { ...plan, captions };
 }

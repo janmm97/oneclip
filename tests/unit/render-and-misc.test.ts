@@ -7,7 +7,9 @@ import {
   assTime,
   buildAss,
   buildFilterGraph,
+  CAPTION_STYLES,
   graphArgs,
+  hookTitle,
   inputWindows,
   clipFolder,
   config,
@@ -16,11 +18,13 @@ import {
   fetchYouTubeMeta,
   findRoot,
   mean,
+  MONEY_COLOR,
   precisionAtK,
   rankingAgreement,
   rate,
   redact,
   safeName,
+  shownCaptions,
 } from "@oneclip/core";
 import { assToCss, zoomAt } from "@oneclip/remotion/compositions";
 
@@ -88,11 +92,57 @@ describe("ASS captions", () => {
   });
 });
 
+describe("caption looks", () => {
+  const words = (text: string, emphasis: string[] = [], from = 0) =>
+    text.split(" ").map((w, i) => ({ text: w, start: from + i * 0.5, end: from + i * 0.5 + 0.4, emphasis: emphasis.includes(w) }));
+  const page = (ws: ReturnType<typeof words>, y?: number) => ({ start: ws[0]!.start, end: ws.at(-1)!.end, words: ws, ...(y === undefined ? {} : { y }) });
+  const look = (captionPreset: EditPlan["editing"]["captionPreset"], over: Partial<EditPlan> = {}) => plan({ title: "", ...over, editing: { ...plan().editing, captionPreset } });
+  const cam = { mode: "split" as const, seam: 0.36, zoom: 4, x: 0, y: 1, x2: 0.5, y2: 0.5 };
+
+  it("streamer shows two or three words at a time, on the seam of a split cut", () => {
+    const p = look("streamer", { cuts: [{ start: 10, end: 12, frame: cam }, { start: 20, end: 30 }], captions: [page(words("one two three four")), page(words("five", [], 5))] });
+    const shown = shownCaptions(p);
+    expect(shown.map((c) => c.words.map((w) => w.text).join(" "))).toEqual(["one two", "three four", "five"]);
+    expect(shown[0]!.end).toBe(shown[1]!.start);
+    expect(shown[0]!.y).toBeCloseTo(0.36, 2);
+    expect(shown[2]!.y).toBe(CAPTION_STYLES.streamer.y);
+    expect(buildAss(p).match(/^Dialogue:/gm)).toHaveLength(3);
+  });
+
+  it("opens the streamer look on a two-line title, then the captions take its place", () => {
+    const p = look("streamer", { title: "he never saw it coming", captions: [page(words("wait what was that"), 0.4)] });
+    const hook = hookTitle(p)!;
+    expect(hook).toMatchObject({ lines: ["HE NEVER SAW", "IT COMING"], y: 0.4 });
+    expect(shownCaptions(p)[0]!.start).toBeGreaterThanOrEqual(hook.until);
+    expect(buildAss(p)).toContain("HE NEVER SAW\\N");
+  });
+
+  it("leaves out a title that is long, or only repeats the first words", () => {
+    expect(hookTitle(look("streamer", { title: "wait, what was", captions: [page(words("Wait what was that"))] }))).toBeUndefined();
+    expect(hookTitle(look("streamer", { title: "a ".repeat(30) }))).toBeUndefined();
+    expect(hookTitle(look("bold-pop", { title: "he never saw it" }))).toBeUndefined();
+  });
+
+  it("keywords pops only emphasised words: neighbours together, others 2 s apart, amounts in green", () => {
+    const p = look("keywords", { captions: [page(words("win $10,000 now or lose everything", ["$10,000", "now", "lose"])), page(words("goodbye", ["goodbye"], 6))] });
+    expect(shownCaptions(p).map((c) => c.words.map((w) => w.text).join(" "))).toEqual(["$10,000 now", "goodbye"]);
+    expect(shownCaptions(p)[1]!.end).toBeCloseTo(6.9);
+    expect(buildAss(p)).toContain(`{\\c${MONEY_COLOR}}$10,000 {\\c&H00FFFFFF}NOW`);
+  });
+
+  it("none draws nothing and keeps the words in the plan", () => {
+    const p = look("none", { title: "t" });
+    expect(shownCaptions(p)).toEqual([]);
+    expect(buildAss(p)).not.toContain("Dialogue:");
+    expect(p.captions).toHaveLength(1);
+  });
+});
+
 describe("Remotion captions", () => {
   it("are not placed with a width-relative padding (that put them on faces)", () => {
     const src = readFileSync(resolve(import.meta.dirname,"../../packages/remotion/src/compositions/Clip.tsx"), "utf8");
     expect(src).not.toMatch(/paddingTop: `\$\{st\.y/);
-    expect(src).toContain("top: `${(page.y ?? st.y) * 100}%`");
+    expect(src).toContain("top: `${y * 100}%`");
   });
 });
 
