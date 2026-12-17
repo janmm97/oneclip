@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from "react";
 import { AbsoluteFill, Audio, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
-import { CAPTION_STYLES, frameOf, HOOK_COLOR, hookTitle, isAmount, MONEY_COLOR, panesOf, shownCaptions, type EditPlan } from "@oneclip/core/browser";
+import { captionFit, CAPTION_STYLES, frameOf, HOOK_COLOR, hookTitle, isAmount, MONEY_COLOR, panesOf, shownCaptions, type EditPlan } from "@oneclip/core/browser";
 
 export interface ClipProps {
   plan: EditPlan;
@@ -105,7 +105,7 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
   if (y === undefined) return null;
   const keywords = plan.editing.captionPreset === "keywords";
   const enter = keywords && page ? interpolate(t - page.start, [0, 0.09], [0.75, 1], { extrapolateRight: "clamp" }) : 1;
-  const size = Math.round(height * st.size * 0.85);
+  const size = Math.round(height * st.size * 0.85 * (st.still && page ? captionFit(plan, page.words.map((w) => w.text)) : 1));
   return (
     // Centred on `y` of the frame height (a %-padding would be % of the width and put captions over faces).
     <AbsoluteFill>

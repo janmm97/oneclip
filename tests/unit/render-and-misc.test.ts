@@ -123,6 +123,15 @@ describe("caption looks", () => {
     expect(hookTitle(look("bold-pop", { title: "he never saw it" }))).toBeUndefined();
   });
 
+  it("shrinks a word too long for the frame, and only that one", () => {
+    const p = look("keywords", { captions: [page(words("win", ["win"])), page(words("understanding", ["understanding"], 6))] });
+    const [short, long] = buildAss(p).split("\n").filter((l) => l.startsWith("Dialogue")).map((l) => Number(/,\\fscx(\d+)/.exec(l)?.[1]));
+    expect(short).toBe(100);
+    // About 10 em of Arial Black capitals at 155 px, in 84% of 1080 px.
+    expect(long).toBeGreaterThan(45);
+    expect(long).toBeLessThan(60);
+  });
+
   it("keywords pops only emphasised words: neighbours together, others 2 s apart, amounts in green", () => {
     const p = look("keywords", { captions: [page(words("win $10,000 now or lose everything", ["$10,000", "now", "lose"])), page(words("goodbye", ["goodbye"], 6))] });
     expect(shownCaptions(p).map((c) => c.words.map((w) => w.text).join(" "))).toEqual(["$10,000 now", "goodbye"]);

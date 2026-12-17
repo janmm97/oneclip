@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CONTENT_TYPE_KEYS } from "../discovery/content-types.ts";
 import { DURATION_PRESETS } from "../discovery/segment.ts";
+import { EDIT_STYLES } from "../plan/edit-style.ts";
 import { CAPTION_PRESETS, RATIOS, TEMPLATES } from "../plan/schema.ts";
 import { MODEL_SIZES } from "../transcription/types.ts";
 
@@ -17,6 +18,8 @@ export const ProjectSettingsSchema = z.object({
   renderer: z.enum(["remotion", "ffmpeg"]).default("remotion"),
   template: z.enum(["auto", ...TEMPLATES]).default("auto"),
   captionPreset: z.enum(["auto", ...CAPTION_PRESETS]).default("auto"),
+  /** How the short is edited (see EDIT_STYLES). auto: follows the kind of video. */
+  editStyle: z.enum(EDIT_STYLES).default("auto"),
   /** english: always English (the site's English subtitles, else Whisper's translation); original: the spoken language; off: no captions. */
   captions: z.enum(CAPTION_MODES).default("english"),
   /** What kind of source this is (music video, podcast, gameplay…). auto: detected from the page and the file. */

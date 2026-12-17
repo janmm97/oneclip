@@ -94,7 +94,7 @@ describe("scene mixing", () => {
     expect(PlanDraftSchema.safeParse({ ...base, segments: [{ start: 0, end: 1, speed: 4 }] }).success).toBe(false);
     expect(PlanDraftSchema.safeParse({ ...base, segments: [{ start: 2, end: 1 }] }).success).toBe(false);
     expect(PlanDraftSchema.safeParse({ ...base, bed: { start: 0, volume: 3, duck: 0.2 } }).success).toBe(false);
-    expect(PlanDraftSchema.safeParse({ ...base, segments: Array.from({ length: 61 }, () => ({ start: 0, end: 1 })) }).success).toBe(false);
+    expect(PlanDraftSchema.safeParse({ ...base, segments: Array.from({ length: 201 }, () => ({ start: 0, end: 1 })) }).success).toBe(false);
   });
 });
 
