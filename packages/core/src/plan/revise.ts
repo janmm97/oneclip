@@ -84,7 +84,8 @@ export function applyInstruction(draft: PlanDraft, instruction: string): PlanDra
       s.frame = f;
     };
     // Captions, transitions, zoom punch-ins, title: whole clip.
-    if (/\b(no|without|hide|remove|turn off)\b.*\b(captions?|subtitles?)\b/.test(t)) {
+    // Only "no captions" itself: "no zoom and bigger captions" or "don't remove the captions" keep them.
+    if (/(?<!\b(?:don'?t|do not|never)\s+)\b(no|without|hide|remove|turn off)\s+(?:the\s+|any\s+|all\s+)?(captions?|subtitles?)\b/.test(t)) {
       d.captionPreset = "none";
       understood = true;
       continue;

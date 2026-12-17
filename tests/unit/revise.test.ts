@@ -63,6 +63,13 @@ describe("applyInstruction", () => {
     expect(look("key words only")).toBe("keywords");
     expect(look("turn off the captions")).toBe("none");
     expect(look("no captions")).toBe("none");
+    expect(look("hide subtitles")).toBe("none");
+  });
+
+  it("turns captions off only when asked to", () => {
+    expect(applyInstruction(draft, "no zoom and bigger captions")?.captionPreset).not.toBe("none");
+    expect(applyInstruction(draft, "no zoom and bigger captions")?.zoomAt).toEqual([]);
+    expect(applyInstruction(draft, "don't remove the captions")?.captionPreset).not.toBe("none");
   });
 
   it("keeps the title's case and removes shots but never all of them", () => {
