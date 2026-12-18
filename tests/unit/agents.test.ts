@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { config, discoverCliAgents, DRAFT_JSON_SCHEMA, editPlanners, resolveCommand, shimTarget } from "@oneclip/core";
 
 const dir = mkdtempSync(join(tmpdir(), "oneclip-agents-"));
@@ -65,25 +65,24 @@ describe("CLI discovery for the editing agent picker", () => {
     expect(JSON.stringify(agents)).not.toContain("missing-agent");
   });
 
-  it("rescans after installs and removals and keeps other CLI commands out of the editing choices", async () => {
-    const bin = join(dir, "copilot-shim");
-    mkdirSync(bin);
-    const launcher = join(bin, process.platform === "win32" ? "copilot.exe" : "copilot");
-    vi.stubEnv("PATH", bin);
-    try {
-      const label = "Copilot (VS Code launcher)";
-      const before = await discoverCliAgents(cfg);
-      expect(before.agents.every((agent) => !agent.ok)).toBe(true);
-      expect(before.other).not.toContain(label);
-      writeFileSync(launcher, "", { mode: 0o755 });
-      const after = await discoverCliAgents(cfg);
-      expect(after.other).toContain(label);
-      expect(after.agents).toEqual(before.agents);
-      rmSync(launcher);
-      expect((await discoverCliAgents(cfg)).other).not.toContain(label);
-    } finally {
-      vi.unstubAllEnvs();
+  it("only reports supported CLI checks and refreshes after installation and removal", async () => {
+    const launcher = join(dir, process.platform === "win32" ? "test-agent.cmd" : "test-agent");
+    const testConfig = { ...cfg, claudeBin: launcher };
+    const scan = async () => {
+      const result = await discoverCliAgents(testConfig);
+      expect(Object.keys(result)).toEqual(["agents"]);
+      return result.agents.filter((a) => a.ok).map((a) => a.id);
+    };
+    expect(await scan()).toEqual([]);
+    if (process.platform === "win32") {
+      writeFileSync(join(dir, "version.js"), 'console.log("1.2.3")');
+      writeFileSync(launcher, '"%dp0%\\version.js" %*');
+    } else {
+      writeFileSync(launcher, "#!/bin/sh\necho 1.2.3\n", { mode: 0o755 });
     }
+    expect(await scan()).toEqual(["claude-code"]);
+    rmSync(launcher);
+    expect(await scan()).toEqual([]);
   });
 });
 

@@ -8,7 +8,7 @@ import type { ClipCandidate } from "../discovery/segment.ts";
 import type { HookEvaluation } from "../jev/rank.ts";
 import { DEFAULT_OPENROUTER_MODELS } from "../config.ts";
 import { OneClient } from "../one/client.ts";
-import { redact, resolveCommand, runProcess } from "../proc.ts";
+import { redact, runProcess } from "../proc.ts";
 import type { Word } from "../transcription/types.ts";
 import type { EditStyle } from "./edit-style.ts";
 import { CAPTION_PRESETS, CROP_MODES, FRAME_MODES, LAYOUTS, PlanDraftSchema, TEMPLATES, TRANSITION_PRESETS, type PlanDraft } from "./schema.ts";
@@ -365,16 +365,7 @@ export async function discoverCliAgents(cfg: PlannerCfg) {
     const version = ok ? detail.match(/\bv?(\d{1,6}\.\d{1,6}\.\d{1,6})\b/)?.[1] : undefined;
     return { id, name: planner.name, ok, version };
   }));
-  // These commands are informational only. Some launchers offer to install software when run.
-  const other = [];
-  for (const [cmd, name] of Object.entries({
-    gemini: "Gemini CLI", copilot: "GitHub Copilot", "cursor-agent": "Cursor Agent", aider: "Aider",
-    "kiro-cli": "Kiro CLI", droid: "Droid", goose: "Goose", qwen: "Qwen Code",
-  })) {
-    const resolved = resolveCommand(cmd);
-    if (resolved) other.push(/[\\/]copilot-shim[\\/]/i.test(resolved.cmd) ? "Copilot (VS Code launcher)" : name);
-  }
-  return { agents, other };
+  return { agents };
 }
 
 /** Which agents work on this machine, for the UI and the doctor. Checked in parallel. */

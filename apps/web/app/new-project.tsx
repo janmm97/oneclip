@@ -264,7 +264,7 @@ export function NewProject() {
           <input className="mt-1 accent-tally" type="checkbox" checked={s.vision !== "off"} onChange={(e) => setS({ ...s, vision: e.target.checked ? "agent" : "off" })} />
           Allow a supported vision model to receive scene and export frames
         </label>
-        <p className="text-xs text-muted">{/^(ollama|lmstudio|compatible):/.test(s.planner) ? "The selected server processes transcripts and ranks clips. Turn off frame analysis for text-only models." : "Jev ranks candidate clips using the transcript. The selected editing agent also receives clip text."}</p>
+        <p className="text-xs text-muted">Jev ranks candidate clips using the transcript. The selected editing agent also receives clip text.</p>
       </div>
       </details>
 

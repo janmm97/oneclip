@@ -7,14 +7,6 @@ import { cliSelection } from "@oneclip/core/browser";
 import { Button } from "./ui";
 import { api, cn } from "@/lib/utils";
 
-const otherChoices = [
-  ["auto", "Automatic"],
-  ["astra", "GPT Astra · Latest (API)"],
-  ["muse", "Muse Wonder"],
-  ["openrouter", "OpenRouter via One"],
-  ["template", "Built-in rules"],
-] as const;
-type Discovery = { models: [string, string][]; astra: string; meta: boolean };
 type CliDiscovery = Awaited<ReturnType<typeof discoverCliAgents>>;
 type Catalog = { agent: string; models: CliModel[]; error?: string };
 const control = "h-9 w-full min-w-0 truncate rounded-md border border-line bg-panel px-2 text-sm text-fg disabled:opacity-60";
@@ -28,34 +20,29 @@ export function AgentPicker({ value, onChange, disabled, compact }: {
   const choice = draft ?? value;
   const select = compact ? setDraft : onChange;
   const cli = cliSelection(choice);
-  const agent = cli?.id ?? choice;
-  const [data, setData] = useState<Discovery>();
   const [detected, setDetected] = useState<CliDiscovery>();
   const [catalog, setCatalog] = useState<Catalog>();
   const [scan, setScan] = useState(0);
   const [checking, setChecking] = useState(true);
   const [cliError, setCliError] = useState(false);
-  const [serverError, setServerError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    const options = { signal: controller.signal, cache: "no-store" } as const;
     setChecking(true);
     setCliError(false);
-    setServerError("");
-    void Promise.all([
-      api<CliDiscovery>("/api/agents", options).then(setDetected).catch(() => {
-        if (!controller.signal.aborted) setCliError(true);
-      }),
-      api<Discovery>("/api/models", options).then(setData).catch((e) => {
-        if (!controller.signal.aborted) setServerError(e.message);
-      }),
-    ]).then(() => { if (!controller.signal.aborted) setChecking(false); });
+    void api<CliDiscovery>("/api/agents", { signal: controller.signal, cache: "no-store" })
+      .then(setDetected)
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setDetected(undefined);
+        setCliError(true);
+      })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
   }, [scan]);
 
   const installed = detected?.agents.filter((a) => a.ok) ?? [];
-  const active = installed.find((a) => a.id === agent);
+  const active = installed.find((a) => a.id === cli?.id);
   const query = active?.id;
   useEffect(() => {
     if (!query) return;
@@ -69,27 +56,24 @@ export function AgentPicker({ value, onChange, disabled, compact }: {
     return () => controller.abort();
   }, [query, scan]);
 
-  const options = [...otherChoices, ...(data?.models ?? [])];
-  const label = (id: string) => detected?.agents.find((a) => a.id === id)?.name ?? options.find(([v]) => v === id)?.[1] ?? id;
-  const missing = !!agent && !active && !options.some(([id]) => id === agent);
+  const label = (id: string) => detected?.agents.find((a) => a.id === id)?.name ?? id;
+  const missing = cli && detected && !active;
   const current = catalog?.agent === query ? catalog : undefined;
   const models = current?.models ?? [];
   const loading = !!active && !current;
   const validModel = models.some((m) => m.id === cli?.model);
   const saved = cliSelection(value);
-  const savedLabel = saved ? [label(saved.id), saved.model].filter(Boolean).join(" · ") : label(value);
+  const savedLabel = saved ? [label(saved.id), saved.model].filter(Boolean).join(" · ") : "Choose a CLI agent";
   const summary = missing && !checking && choice === value ? savedLabel + " · unavailable" : savedLabel;
 
   function pickerHint() {
     if (cliError) return "Couldn’t check installed agents. Try refreshing.";
-    if (missing && !checking) return label(agent) + " is unavailable. Refresh or choose another agent.";
+    if (!checking && !installed.length) return "No supported CLI agents detected. Install Claude Code, Codex or OpenCode, then refresh.";
+    if (missing && cli && !checking) return label(cli.id) + " is unavailable. Refresh or choose another agent.";
+    if (choice && !cli) return "This project keeps its saved editor until you apply a CLI agent and model.";
     if (current?.error) return current.error;
     if (current && !models.length) return "No models found. Check your CLI sign-in and refresh.";
     if (current && cli?.model && !validModel) return "This model is no longer listed. Choose a model or refresh.";
-    if (choice === "muse" && data && !data.meta) return "Set META_API_KEY and restart OneClip to use Muse Wonder.";
-    if (choice === "astra" && data) return "Latest Astra via " + data.astra + ".";
-    if (!checking && !installed.length && !choice) return "No supported CLI agents detected. Install Claude Code, Codex or OpenCode, then refresh.";
-    return serverError;
   }
   const hint = pickerHint();
 
@@ -104,35 +88,24 @@ export function AgentPicker({ value, onChange, disabled, compact }: {
         </Button>
         {compact && <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Close agent picker" onClick={() => dialog.current?.close()}><X aria-hidden /></Button>}
       </div>
-      <div className={cn("grid min-w-0 gap-2", !compact && (cli || !agent) && "sm:grid-cols-2")}>
+      <div className={cn("grid min-w-0 gap-2", !compact && "sm:grid-cols-2")}>
         <label className="grid min-w-0 gap-1 text-xs text-muted">Agent
-          <select className={control} required={!compact} disabled={disabled} value={missing ? "" : agent} onChange={(e) => select(e.target.value)}>
-            <option value="" disabled>{missing ? label(agent) : "Choose an agent"}</option>
-            {!!installed.length && <optgroup label="Installed CLI agents">
-              {installed.map(({ id, name, version }) => <option key={id} value={id}>{name}{version && " · " + version}</option>)}
-            </optgroup>}
-            {!!data?.models.length && <optgroup label="Model servers">
-              {data.models.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </optgroup>}
-            <optgroup label="Other options">
-              {otherChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </optgroup>
-            {!!detected?.other.length && <optgroup label="Other detected commands" disabled>
-              {detected.other.map((name) => <option key={name} value={name}>{name}</option>)}
-            </optgroup>}
+          <select className={control} required={!compact} disabled={disabled} value={active?.id ?? ""} onChange={(e) => select(e.target.value)}>
+            <option value="" disabled>{checking ? "Checking installed agents…" : "Choose an agent"}</option>
+            {installed.map(({ id, name, version }) => <option key={id} value={id}>{name}{version && " · " + version}</option>)}
           </select>
         </label>
-        {(cli || !agent) && <label className="grid min-w-0 gap-1 text-xs text-muted">Model
-          <select className={control} required={!compact} disabled={disabled || !cli} value={validModel ? cli?.model : ""}
-            onChange={(e) => select(agent + ":" + e.target.value)}>
-            <option value="" disabled>{loading ? "Loading models…" : cli?.model ?? "Choose a model"}</option>
+        <label className="grid min-w-0 gap-1 text-xs text-muted">Model
+          <select className={control} required={!compact} disabled={disabled || !active} value={validModel ? cli?.model : ""}
+            onChange={(e) => active && select(active.id + ":" + e.target.value)}>
+            <option value="" disabled>{loading ? "Loading models…" : "Choose a model"}</option>
             {models.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </select>
-        </label>}
+        </label>
       </div>
       {hint && <p role="status" className="text-xs text-muted">{hint}</p>}
       {compact && <Button type="button" variant="primary" size="sm" className="justify-self-end"
-        disabled={disabled || missing || !choice || choice === value || (!!cli && !validModel)}
+        disabled={disabled || checking || !active || !validModel || choice === value}
         onClick={() => { dialog.current?.close(); onChange(choice); }}>Apply</Button>}
     </div>
   );
