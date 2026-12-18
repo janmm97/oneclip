@@ -9,7 +9,7 @@
  */
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { config, ensureDirs, findRoot, OneClient, OneError, OnnxWhisperProvider, pickTranscriber, resolveYtDlp, runProcess, type ModelSize } from "@oneclip/core";
+import { config, ensureDirs, findRoot, OneClient, OneError, OnnxWhisperProvider, pickTranscriber, resolveYtDlp, runProcess, updateYtDlp, type ModelSize } from "@oneclip/core";
 
 const { values } = parseArgs({ options: { "skip-python": { type: "boolean", default: false }, model: { type: "string", default: "base" } } });
 const cfg = config();
@@ -75,6 +75,7 @@ if (!values["skip-python"]) {
 step("yt-dlp (video, audio and podcast links)");
 try {
   const y = await resolveYtDlp(cfg);
+  if (await updateYtDlp(cfg, y)) console.log("  Updated to the latest version.");
   console.log(`  Ready: ${[y.cmd, ...y.pre].join(" ")}`);
 } catch (e) {
   console.log(`  ${(e as Error).message}`);

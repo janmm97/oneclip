@@ -13,6 +13,14 @@ export function isRemoteSource(input: string): boolean {
   }
 }
 
+/**
+ * yt-dlp options for every YouTube call. Node solves YouTube's JS challenges.
+ * From some connections YouTube answers all of yt-dlp's default clients with
+ * "Sign in to confirm you're not a bot"; the embedded-player client isn't
+ * checked, so yt-dlp falls back to it (it skips videos that block embedding).
+ */
+export const YOUTUBE_ARGS = ["--js-runtimes", `node:${process.execPath}`, "--extractor-args", "youtube:player_client=default,web_embedded"];
+
 type YtDlp = { cmd: string; pre: string[] };
 let cached: YtDlp | undefined;
 
@@ -34,6 +42,31 @@ export async function resolveYtDlp(cfg: Config, install = true): Promise<YtDlp> 
   const mod = options[1] as YtDlp;
   if (pip.code === 0 && (await works(mod))) return (cached = mod);
   throw new Error(`yt-dlp is needed to read links and could not be installed (${pip.stderr.trim().split(/\r?\n/).pop()}). Run: ${cfg.python} -m pip install -U "yt-dlp[default]"`);
+}
+
+let lastUpdate = 0;
+
+/**
+ * Updates yt-dlp, at most once an hour. YouTube changes often and an old yt-dlp
+ * then fails on every video, so a failed download is the cue. True when a newer
+ * version was installed.
+ */
+export async function updateYtDlp(cfg: Config, y: YtDlp): Promise<boolean> {
+  if (Date.now() - lastUpdate < 60 * 60_000) return false;
+  lastUpdate = Date.now();
+  const version = () =>
+    runProcess(y.cmd, [...y.pre, "--version"], { timeoutMs: 30_000 })
+      .then((r) => r.stdout.trim())
+      .catch(() => "");
+  const before = await version();
+  const pip: [string, string[]] = [cfg.python, ["-m", "pip", "install", "--user", "--upgrade", "yt-dlp[default]"]];
+  // A standalone yt-dlp updates itself; one pip installed ignores -U, so pip comes next.
+  const tries = y.cmd === cfg.python ? [pip] : [[y.cmd, [...y.pre, "-U"]] as [string, string[]], pip];
+  for (const [cmd, args] of tries) {
+    await runProcess(cmd, args, { timeoutMs: 10 * 60_000 }).catch(() => undefined);
+    if ((await version()) !== before) return true;
+  }
+  return false;
 }
 
 export interface DownloadedSource {
@@ -65,8 +98,7 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
     "!is_live",
     "--socket-timeout",
     "30",
-    "--js-runtimes",
-    `node:${process.execPath}`,
+    ...YOUTUBE_ARGS,
     "-f",
     "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
     "--merge-output-format",
@@ -86,21 +118,28 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
   args.push("--", url.trim());
   let buf = "";
   let lastPct = -1;
-  const r = await runProcess(y.cmd, args, {
-    timeoutMs: 4 * 60 * 60_000,
-    onStdout: (d) => {
-      buf = (buf + d).slice(-400);
-      const m = [...buf.matchAll(/\[download\]\s+([\d.]+)%/g)].pop();
-      const pct = m ? Math.floor(Number(m[1])) : -1;
-      if (pct > lastPct) {
-        lastPct = pct; // one database write per percent, not per output line
-        onProgress?.(pct / 100);
-      }
-    },
-  }).catch((e: ProcError) => {
-    throw new Error(e.message);
-  });
-  const path = findDownloaded(r.stdout, dir);
+  const attempt = () =>
+    runProcess(y.cmd, args, {
+      timeoutMs: 4 * 60 * 60_000,
+      onStdout: (d) => {
+        buf = (buf + d).slice(-400);
+        const m = [...buf.matchAll(/\[download\]\s+([\d.]+)%/g)].pop();
+        const pct = m ? Math.floor(Number(m[1])) : -1;
+        if (pct > lastPct) {
+          lastPct = pct; // one database write per percent, not per output line
+          onProgress?.(pct / 100);
+        }
+      },
+    }).catch((e: ProcError) => {
+      throw new Error(e.message);
+    });
+  let r = await attempt();
+  let path = findDownloaded(r.stdout, dir);
+  // A skipped live stream isn't something a newer yt-dlp would fix.
+  if ((r.code !== 0 || !path) && !/does not pass filter/.test(r.stdout) && (await updateYtDlp(cfg, y))) {
+    r = await attempt();
+    path = findDownloaded(r.stdout, dir);
+  }
   if (r.code !== 0 || !path) throw new Error(downloadFailure(r.stdout, r.stderr));
   let info: { title?: string; uploader?: string; channel?: string; webpage_url?: string; extractor_key?: string; id?: string } = {};
   try {
@@ -126,6 +165,7 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
  */
 export function downloadFailure(stdout: string, stderr: string): string {
   if (/does not pass filter[^\n]*is_live/.test(stdout)) return "Live streams can't be clipped until they've ended. Try the link again once the stream is over.";
+  if (/not a bot/i.test(stderr)) return "YouTube is limiting downloads from your internet connection right now. Try again in a few minutes, or download the video and drop the file in instead.";
   const lines = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const why = lines(stderr).filter((l) => /ERROR/.test(l)).pop() ?? lines(stderr).pop() ?? lines(stdout).filter((l) => !/^\[download\]\s+[\d.]+%/.test(l)).pop() ?? "yt-dlp didn't save a file.";
   return `Couldn't download that link: ${why.replace(/^ERROR:\s*/, "").slice(0, 300)}`;
