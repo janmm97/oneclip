@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Changed
+- Choose an agent and model from dropdowns in New project and Assistant. Claude Code offers Fable, Opus and Sonnet. Codex lists visible Astra and Sol versions. OpenCode lists models from its CLI. The project saves the selected model for planning and chat edits.
 - The project editor now puts the media library, preview, timeline and assistant in one workspace. Reorder shots, correct captions, add B-roll and undo or redo edits before saving.
 - Choose an editing agent when creating a project or chatting in the editor. Local and custom model servers can also rank clips and analyze frames.
 - Scene descriptions now come from the agent you run OneClip with. The "Scene vision" choice is gone from the web form: Claude Code (found as `CLAUDE_BIN`) looks at one frame per shot, 8 at a time, in print mode with no tools at all (the frames go in as images on stdin), with no MCP servers and no saved session. This sends one still frame per shot to Anthropic through your Claude Code and uses your Claude plan (about 1 call per 8 shots); `--vision off` keeps frames local. The LM Studio and OpenRouter vision options and their `ONECLIP_VISION_*` settings are removed. `pnpm clip --vision agent|off`; projects saved with `auto`, `local` or `openrouter` read as `agent`. Without Claude Code, the frames and contact sheets wait for your agent as before.

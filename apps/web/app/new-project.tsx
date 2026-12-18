@@ -79,7 +79,7 @@ export function NewProject() {
   const [minutes, setMinutes] = useState(String(TWITCH_CAPTURE_MINUTES[0]));
   const [meta, setMeta] = useState<YouTubeMeta>();
   const [authorized, setAuthorized] = useState(false);
-  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", vision: "agent", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
+  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "", vision: "agent", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
   const [busy, setBusy] = useState<"meta" | "go">();
   const [error, setError] = useState<string>();
   const [needsTick, setNeedsTick] = useState(false);

@@ -196,9 +196,15 @@ Clips that overlap a better clip by more than half, or repeat its text, are drop
 
 ## Selecting an agent
 
-Choose an **Editing agent** directly in the prompt box for new projects. In **Assistant**, click the agent name beside **Send** to switch agents for future requests.
+On **New project**, choose an **Agent** in the prompt box, then choose a **Model** for that CLI. In **Assistant**, click the agent beside **Send**, choose the new agent and model, then click **Apply**. OneClip saves the selection for future edits. Projects saved without an explicit model keep using the CLI default.
 
-**Installed CLI agents** shows Claude Code, Codex and OpenCode when their local `--version` checks succeed. Sign-in may still be required. If an agent is missing, check the PATH used to start OneClip or set `CLAUDE_BIN`, `CODEX_BIN` or `OPENCODE_BIN` to its full path and restart. **Refresh** checks again and rescans local and configured model servers. Other known CLI commands, such as Gemini CLI and the Copilot launcher, appear for information only. OneClip never sends edits to them. Automatic mode keeps the existing agent order.
+| Installed CLI | Model dropdown |
+|---|---|
+| Claude Code | Fable, Opus or Sonnet. The selection also applies to scene analysis and export checks when enabled. Access depends on your Claude account. |
+| Codex | Astra or Sol. OneClip picks the newest visible version of each family from `codex debug models` and saves its exact ID. Codex uses your CLI account. The separate Astra API option uses the credentials below. |
+| OpenCode | The provider/model IDs returned by `opencode models` for your current configuration. Sign in to the provider and click **Refresh** after changing subscriptions. |
+
+The **Agent** dropdown lists supported CLIs whose local `--version` check succeeds. If one is missing, check the PATH used to start OneClip or set `CLAUDE_BIN`, `CODEX_BIN` or `OPENCODE_BIN` to its full path and restart. **Refresh** rescans installed agents, the selected CLI’s models and model servers. Other detected commands are listed for information only. **Other options** includes Automatic, the API providers and Built-in rules. Automatic keeps the existing agent order.
 
 Set credentials in the environment that starts both the web server and worker, then restart OneClip. The variable names are listed in [.env.example](.env.example). Keep tokens out of project settings and source control.
 

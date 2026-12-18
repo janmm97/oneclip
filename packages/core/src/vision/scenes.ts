@@ -177,7 +177,7 @@ export class ClaudeCodeVisionDescriber implements SceneDescriber {
   readonly batch = 8;
   constructor(
     private readonly bin: string,
-    private readonly opts: { timeoutMs?: number } = {},
+    private readonly opts: { timeoutMs?: number; model?: string } = {},
   ) {}
 
   async available() {
@@ -192,7 +192,8 @@ export class ClaudeCodeVisionDescriber implements SceneDescriber {
     const cwd = await mkdtemp(join(tmpdir(), "oneclip-scenes-"));
     try {
       const input = visionMessage(frames.map((f) => ({ data: readFileSync(f.path).toString("base64"), at: f.at })), context);
-      const r = await runProcess(this.bin, CLAUDE_VISION_ARGS, { timeoutMs: this.opts.timeoutMs ?? 5 * 60_000, input, cwd });
+      const args = this.opts.model ? [...CLAUDE_VISION_ARGS, "--model", this.opts.model] : CLAUDE_VISION_ARGS;
+      const r = await runProcess(this.bin, args, { timeoutMs: this.opts.timeoutMs ?? 5 * 60_000, input, cwd });
       if (r.code !== 0) throw new Error(`Claude Code exited ${r.code}: ${redact(r.stderr || r.stdout).slice(-300)}`);
       const out = resultMessage(r.stdout);
       if (!out) throw new Error("Claude Code returned no result");
@@ -327,8 +328,8 @@ export function withScenes(c: ClipCandidate, scenes: Scene[]): ClipCandidate {
 export type VisionChoice = "agent" | "off";
 
 /** agent: the user's Claude Code describes the shots when it is installed; otherwise (or off) nobody does and the frames and contact sheets wait for the user's agent. */
-export async function pickDescriber(choice: VisionChoice, o: { claudeBin: string }): Promise<SceneDescriber | undefined> {
+export async function pickDescriber(choice: VisionChoice, o: { claudeBin: string; model?: string }): Promise<SceneDescriber | undefined> {
   if (choice === "off") return undefined;
-  const claude = new ClaudeCodeVisionDescriber(o.claudeBin);
+  const claude = new ClaudeCodeVisionDescriber(o.claudeBin, { model: o.model });
   return (await claude.available()) ? claude : undefined;
 }

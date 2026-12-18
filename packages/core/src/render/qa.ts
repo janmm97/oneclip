@@ -201,7 +201,7 @@ export class ClaudeCodeRenderReviewer implements RenderReviewer {
   readonly name = "Claude Code";
   constructor(
     private readonly bin: string,
-    private readonly opts: { timeoutMs?: number; batch?: number } = {},
+    private readonly opts: { timeoutMs?: number; batch?: number; model?: string } = {},
   ) {}
 
   async review(frames: { path: string; at: number }[], context: string) {
@@ -215,6 +215,7 @@ export class ClaudeCodeRenderReviewer implements RenderReviewer {
         const data = await Promise.all(part.map(async (f) => ({ data: (await readFile(f.path)).toString("base64"), at: f.at })));
         const input = visionMessage(data, `${context}\nFrames ${k + 1}–${k + part.length} of ${frames.length}.`, `Review these ${part.length} frame(s), i = 1 to ${part.length}.`);
         const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", REVIEW_JSON_SCHEMA, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--system-prompt", REVIEW_SYSTEM];
+        if (this.opts.model) args.push("--model", this.opts.model);
         const r = await runProcess(this.bin, args, { timeoutMs: this.opts.timeoutMs ?? 5 * 60_000, input, cwd });
         if (r.code !== 0) throw new Error(`Claude Code exited ${r.code}: ${redact(r.stderr || r.stdout).slice(-300)}`);
         const out = resultMessage(r.stdout);
