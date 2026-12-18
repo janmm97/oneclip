@@ -72,14 +72,15 @@ describe("downloadFailure", () => {
 });
 
 describe("updateYtDlp", () => {
-  it("reports a newer version once, then waits before trying again", async () => {
+  it("reports a newer version once, shares it between callers, then waits before trying again", async () => {
     const dir = mkdtempSync(join(tmpdir(), "oc-ytu-"));
     const fake = join(dir, "fake-yt-dlp.mjs");
     // A stand-in yt-dlp: --version prints a number that -U bumps.
     writeFileSync(fake, `import fs from "node:fs"; const f = ${JSON.stringify(join(dir, "v"))}; const v = fs.existsSync(f) ? +fs.readFileSync(f, "utf8") : 1; if (process.argv.includes("-U")) fs.writeFileSync(f, String(v + 1)); else console.log(v);`);
     const cfg = { python: join(dir, "no-python") } as Config;
     const y = { cmd: process.execPath, pre: [fake] };
-    expect(await updateYtDlp(cfg, y)).toBe(true);
+    // Two downloads failing together both wait for the one update, then both retry.
+    expect(await Promise.all([updateYtDlp(cfg, y), updateYtDlp(cfg, y)])).toEqual([true, true]);
     expect(await updateYtDlp(cfg, y)).toBe(false);
   });
 });

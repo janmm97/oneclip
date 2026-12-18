@@ -32,41 +32,59 @@ async function works(t: YtDlp) {
   }
 }
 
+/** pip refuses --user inside a virtualenv, so fall back to a plain install there. */
+async function pipInstall(cfg: Config): Promise<{ code: number | null; stderr: string }> {
+  let last: { code: number | null; stderr: string } = { code: 1, stderr: "" };
+  for (const user of [["--user"], []]) {
+    last = await runProcess(cfg.python, ["-m", "pip", "install", ...user, "--upgrade", "yt-dlp[default]"], { timeoutMs: 10 * 60_000 }).catch((e: Error) => ({ code: 1, stderr: e.message }));
+    if (last.code === 0) break;
+  }
+  return last;
+}
+
 /** yt-dlp from YTDLP_BIN or PATH, else the Python module; installs it with pip on first use if missing. */
 export async function resolveYtDlp(cfg: Config, install = true): Promise<YtDlp> {
   if (cached) return cached;
   const options: YtDlp[] = [{ cmd: cfg.ytdlp, pre: [] }, { cmd: cfg.python, pre: ["-m", "yt_dlp"] }];
   for (const t of options) if (await works(t)) return (cached = t);
   if (!install) throw new Error("yt-dlp is not installed.");
-  const pip = await runProcess(cfg.python, ["-m", "pip", "install", "--user", "--upgrade", "yt-dlp[default]"], { timeoutMs: 10 * 60_000 }).catch((e: Error) => ({ code: 1, stderr: e.message }));
+  const pip = await pipInstall(cfg);
   const mod = options[1] as YtDlp;
   if (pip.code === 0 && (await works(mod))) return (cached = mod);
   throw new Error(`yt-dlp is needed to read links and could not be installed (${pip.stderr.trim().split(/\r?\n/).pop()}). Run: ${cfg.python} -m pip install -U "yt-dlp[default]"`);
 }
 
 let lastUpdate = 0;
+let updating: Promise<boolean> | undefined;
 
 /**
  * Updates yt-dlp, at most once an hour. YouTube changes often and an old yt-dlp
  * then fails on every video, so a failed download is the cue. True when a newer
- * version was installed.
+ * version was installed. A call that arrives mid-update waits for it, so two
+ * downloads failing together both retry on the new version.
  */
-export async function updateYtDlp(cfg: Config, y: YtDlp): Promise<boolean> {
-  if (Date.now() - lastUpdate < 60 * 60_000) return false;
+export function updateYtDlp(cfg: Config, y: YtDlp): Promise<boolean> {
+  if (updating) return updating;
+  if (Date.now() - lastUpdate < 60 * 60_000) return Promise.resolve(false);
   lastUpdate = Date.now();
+  return (updating = runUpdate(cfg, y).finally(() => {
+    updating = undefined;
+  }));
+}
+
+async function runUpdate(cfg: Config, y: YtDlp): Promise<boolean> {
   const version = () =>
     runProcess(y.cmd, [...y.pre, "--version"], { timeoutMs: 30_000 })
       .then((r) => r.stdout.trim())
       .catch(() => "");
   const before = await version();
-  const pip: [string, string[]] = [cfg.python, ["-m", "pip", "install", "--user", "--upgrade", "yt-dlp[default]"]];
   // A standalone yt-dlp updates itself; one pip installed ignores -U, so pip comes next.
-  const tries = y.cmd === cfg.python ? [pip] : [[y.cmd, [...y.pre, "-U"]] as [string, string[]], pip];
-  for (const [cmd, args] of tries) {
-    await runProcess(cmd, args, { timeoutMs: 10 * 60_000 }).catch(() => undefined);
+  if (y.cmd !== cfg.python) {
+    await runProcess(y.cmd, [...y.pre, "-U"], { timeoutMs: 10 * 60_000 }).catch(() => undefined);
     if ((await version()) !== before) return true;
   }
-  return false;
+  await pipInstall(cfg);
+  return (await version()) !== before;
 }
 
 export interface DownloadedSource {
@@ -137,6 +155,7 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
   let path = findDownloaded(r.stdout, dir);
   // A skipped live stream isn't something a newer yt-dlp would fix.
   if ((r.code !== 0 || !path) && !/does not pass filter/.test(r.stdout) && (await updateYtDlp(cfg, y))) {
+    lastPct = -1; // the retry's own percentages report again
     r = await attempt();
     path = findDownloaded(r.stdout, dir);
   }
