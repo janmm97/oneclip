@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { DRAFT_JSON_SCHEMA, editPlanners, resolveCommand, shimTarget } from "@oneclip/core";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { config, discoverCliAgents, DRAFT_JSON_SCHEMA, editPlanners, resolveCommand, shimTarget } from "@oneclip/core";
 
 const dir = mkdtempSync(join(tmpdir(), "oneclip-agents-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -42,6 +42,48 @@ describe.runIf(process.platform === "win32")("resolveCommand on Windows", () => 
   });
   it("returns null when the command isn't installed", () => {
     expect(resolveCommand("opencode-missing", env, "win32")).toBeNull();
+  });
+  it("finds the desktop Codex install when the app starts without a shell PATH", () => {
+    const exe = join(dir, "Programs", "OpenAI", "Codex", "bin", "codex.exe");
+    mkdirSync(dirname(exe), { recursive: true });
+    writeFileSync(exe, "");
+    expect(resolveCommand("codex", { ...env, PATH: "" })?.cmd.toLowerCase()).toBe(exe.toLowerCase());
+  });
+});
+
+describe("CLI discovery for the editing agent picker", () => {
+  const missing = join(dir, "missing-agent");
+  const cfg = config({ CLAUDE_BIN: missing, CODEX_BIN: missing, OPENCODE_BIN: missing });
+
+  it("uses the configured binaries, isolates missing agents and exposes only names, IDs, status and versions", async () => {
+    const { agents } = await discoverCliAgents({ ...cfg, codexBin: process.execPath });
+    expect(agents).toEqual([
+      { id: "claude-code", name: "Claude Code", ok: false },
+      { id: "codex", name: "Codex", ok: true, version: process.versions.node },
+      { id: "opencode", name: "OpenCode", ok: false },
+    ]);
+    expect(JSON.stringify(agents)).not.toContain("missing-agent");
+  });
+
+  it("rescans after installs and removals and keeps other CLI commands out of the editing choices", async () => {
+    const bin = join(dir, "copilot-shim");
+    mkdirSync(bin);
+    const launcher = join(bin, process.platform === "win32" ? "copilot.exe" : "copilot");
+    vi.stubEnv("PATH", bin);
+    try {
+      const label = "Copilot (VS Code launcher)";
+      const before = await discoverCliAgents(cfg);
+      expect(before.agents.every((agent) => !agent.ok)).toBe(true);
+      expect(before.other).not.toContain(label);
+      writeFileSync(launcher, "", { mode: 0o755 });
+      const after = await discoverCliAgents(cfg);
+      expect(after.other).toContain(label);
+      expect(after.agents).toEqual(before.agents);
+      rmSync(launcher);
+      expect((await discoverCliAgents(cfg)).other).not.toContain(label);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

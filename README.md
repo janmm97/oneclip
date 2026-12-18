@@ -196,7 +196,9 @@ Clips that overlap a better clip by more than half, or repeat its text, are drop
 
 ## Selecting an agent
 
-Choose an **Editing agent** directly in the prompt box for new projects. In **Assistant**, click the agent name beside **Send** to switch agents for future requests. **Refresh models** scans local and configured servers. Automatic mode keeps the existing agent order. New providers require an explicit selection.
+Choose an **Editing agent** directly in the prompt box for new projects. In **Assistant**, click the agent name beside **Send** to switch agents for future requests.
+
+**Installed CLI agents** shows Claude Code, Codex and OpenCode when their local `--version` checks succeed. Sign-in may still be required. If an agent is missing, check the PATH used to start OneClip or set `CLAUDE_BIN`, `CODEX_BIN` or `OPENCODE_BIN` to its full path and restart. **Refresh** checks again and rescans local and configured model servers. Other known CLI commands, such as Gemini CLI and the Copilot launcher, appear for information only. OneClip never sends edits to them. Automatic mode keeps the existing agent order.
 
 Set credentials in the environment that starts both the web server and worker, then restart OneClip. The variable names are listed in [.env.example](.env.example). Keep tokens out of project settings and source control.
 
