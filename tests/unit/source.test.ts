@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALLOWED_EXTENSIONS, downloadFailure, findDownloaded, isRemoteSource, openDb, parseProbe, schema } from "@oneclip/core";
+import { ALLOWED_EXTENSIONS, downloadFailure, findDownloaded, isRemoteSource, openDb, parseProbe, schema, updateYtDlp, YOUTUBE_ARGS, type Config } from "@oneclip/core";
 
 describe("isRemoteSource", () => {
   it("accepts http(s) links from any site", () => {
@@ -62,6 +62,33 @@ describe("downloadFailure", () => {
     expect(downloadFailure("", "WARNING: a\nERROR: [generic] Unsupported URL: https://x\n")).toBe("Couldn't download that link: [generic] Unsupported URL: https://x");
     expect(downloadFailure("", "something broke\n")).toBe("Couldn't download that link: something broke");
     expect(downloadFailure("[download]  50.0% of 1MiB\n", "")).toBe("Couldn't download that link: yt-dlp didn't save a file.");
+  });
+  it("turns YouTube's bot check into plain words, even with a mangled apostrophe", () => {
+    const err = "ERROR: [youtube] Ap3TH5OazrI: Sign in to confirm you\uFFFDre not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication.\n";
+    const msg = downloadFailure("", err);
+    expect(msg).toMatch(/YouTube/);
+    expect(msg).not.toMatch(/cookies/);
+  });
+});
+
+describe("updateYtDlp", () => {
+  it("reports a newer version once, shares it between callers, then waits before trying again", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-ytu-"));
+    const fake = join(dir, "fake-yt-dlp.mjs");
+    // A stand-in yt-dlp: --version prints a number that -U bumps.
+    writeFileSync(fake, `import fs from "node:fs"; const f = ${JSON.stringify(join(dir, "v"))}; const v = fs.existsSync(f) ? +fs.readFileSync(f, "utf8") : 1; if (process.argv.includes("-U")) fs.writeFileSync(f, String(v + 1)); else console.log(v);`);
+    const cfg = { python: join(dir, "no-python") } as Config;
+    const y = { cmd: process.execPath, pre: [fake] };
+    // Two downloads failing together both wait for the one update, then both retry.
+    expect(await Promise.all([updateYtDlp(cfg, y), updateYtDlp(cfg, y)])).toEqual([true, true]);
+    expect(await updateYtDlp(cfg, y)).toBe(false);
+  });
+});
+
+describe("YOUTUBE_ARGS", () => {
+  it("adds the embedded-player client, which YouTube doesn't bot-check, to yt-dlp's defaults", () => {
+    expect(YOUTUBE_ARGS.join(" ")).toContain("youtube:player_client=default,web_embedded");
+    expect(YOUTUBE_ARGS).toContain("--js-runtimes");
   });
 });
 

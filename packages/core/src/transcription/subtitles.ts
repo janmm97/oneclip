@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
-import { resolveYtDlp } from "../media/source.ts";
+import { resolveYtDlp, YOUTUBE_ARGS } from "../media/source.ts";
 import { runProcess } from "../proc.ts";
 import type { Word } from "./types.ts";
 
@@ -90,8 +90,9 @@ export async function fetchEnglishSubtitles(cfg: Config, url: string, dir: strin
       "--no-color",
       "--socket-timeout",
       "30",
-      "--js-runtimes",
-      `node:${process.execPath}`,
+      ...YOUTUBE_ARGS,
+      // YouTube often refuses one machine-translated track (HTTP 429); keep fetching the others.
+      "--ignore-errors",
       // Both flags: yt-dlp keeps the uploader's track for a language and adds auto captions only where there is none.
       "--write-subs",
       "--write-auto-subs",
