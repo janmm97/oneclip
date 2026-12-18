@@ -3,11 +3,11 @@
  *
  *   pnpm clip <file-or-link> [--preset standard] [--top 5] [--candidates 24]
  *             [--transcriber auto|faster-whisper|whisper-onnx] [--model small]
- *             [--planner auto|openrouter|claude-code|opencode|template]
+ *             [--planner auto|astra|muse|ollama:ID|lmstudio:ID|compatible:ID|openrouter|claude-code|codex|opencode|template]
  *             [--captions english|original|off]
  *             [--style auto|classic|streamer|irl|general]
  *             [--content auto|music_video|song|podcast|talk|stream|gameplay|film|vlog|sports|footage]
- *             [--vision agent|off (agent: your Claude Code describes each scene)]
+ *             [--vision agent|off (agent: use the selected agent when it supports vision)]
  *             [--ratio 9:16|1:1|4:5|16:9|4:3 (comma-separated for several, e.g. 9:16,16:9)]
  *             [--renderer remotion|ffmpeg] [--quality final|preview] [--no-render]
  */

@@ -78,10 +78,15 @@ export class RemotionRenderer implements VideoRenderer {
     const { renderMedia, selectComposition } = await import("@remotion/renderer");
     const serveUrl = await bundleOnce();
     const file = await serveOneFile(job.sourcePath);
+    const assets = new Map<string, Awaited<ReturnType<typeof serveOneFile>>>();
     const raw = join(job.workDir, "remotion-raw.mp4");
     const final = job.quality === "final";
     try {
-      const inputProps: ClipProps = { plan: job.plan, src: file.url };
+      for (const { asset } of job.plan.broll ?? []) {
+        if (asset !== "source" && !assets.has(asset)) assets.set(asset, await serveOneFile(join(job.brollDir!, asset + ".mp4")));
+      }
+      const brollUrls = Object.fromEntries([...assets].map(([id, server]) => [id, server.url]));
+      const inputProps: ClipProps = { plan: job.plan, src: file.url, brollUrls };
       const composition = await selectComposition({ serveUrl, id: COMPOSITION_ID, inputProps });
       await renderMedia({
         composition,
@@ -99,7 +104,7 @@ export class RemotionRenderer implements VideoRenderer {
         onProgress: ({ progress }) => job.onProgress?.(Math.min(0.95, progress * 0.95)),
       });
     } finally {
-      await file.close();
+      await Promise.all([file, ...assets.values()].map((server) => server.close()));
     }
     if (!job.plan.audio.normalize) {
       renameSync(raw, job.outPath);

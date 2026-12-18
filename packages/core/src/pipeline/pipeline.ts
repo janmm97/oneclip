@@ -4,8 +4,9 @@ import { basename, extname, isAbsolute, join } from "node:path";
 import { and, asc, eq } from "drizzle-orm";
 import { clipFolder, safeName, type Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
-import { clips, jevCache, projects, renders, transcripts } from "../db/schema.ts";
-import { findCandidates, type ClipCandidate } from "../discovery/segment.ts";
+import { clips, jevCache, projects, projectScores, projectSources, renders, transcripts } from "../db/schema.ts";
+import { DURATION_PRESETS, findCandidates, type ClipCandidate } from "../discovery/segment.ts";
+import { promptTimes } from "../discovery/prompt.ts";
 import type { ContentType } from "../discovery/content-types.ts";
 import { buildProfile, clock, CONTENT_TYPES, contentAdjust, describeProfile, outsideMain, readSourceMeta, withContent } from "../discovery/profile.ts";
 import { analyzeSignals, attachMedia, classifyMedia, findMoments, mixCandidates } from "../discovery/signals.ts";
@@ -16,10 +17,11 @@ import { ALLOWED_EXTENSIONS, extractAudio, probe, thumbnail, verifyRender, type 
 import { downloadSource, ensureAudio, ensureVideo, isRemoteSource } from "../media/source.ts";
 import type { JevResponse } from "../one/client.ts";
 import { compilePlan } from "../plan/compile.ts";
+import { fitBroll } from "../plan/schema.ts";
 import { punchIn, styleDraft, styleFor } from "../plan/edit-style.ts";
 import { planForRatio } from "../plan/frame.ts";
 import { TemplatePlanner, type EditingPlanner } from "../plan/planners.ts";
-import { applyInstruction, describeChanges, EDIT_EXAMPLES, planToDraft } from "../plan/revise.ts";
+import { applyInstruction, describeChanges, EDIT_EXAMPLES, planToDraft, revisedCaptions } from "../plan/revise.ts";
 import { EditPlanSchema, RATIOS, ratioSlug, type EditPlan, type PlanDraft, type Ratio } from "../plan/schema.ts";
 import { redact } from "../proc.ts";
 import { fixPlan, reviewRender, type QaReport, type RenderReviewer } from "../render/qa.ts";
@@ -27,17 +29,18 @@ import type { RenderJob, VideoRenderer } from "../render/types.ts";
 import { fetchEnglishSubtitles } from "../transcription/subtitles.ts";
 import type { Transcript, TranscriptionProvider, Word } from "../transcription/types.ts";
 import type { YouTubeMeta } from "../youtube.ts";
+import { twitchSource } from "../twitch.ts";
 import { faceSafeCaptions } from "../vision/faces.ts";
 import { smartReframe } from "../vision/reframe.ts";
 import { buildScenes, withScenes, type Scene, type SceneDescriber } from "../vision/scenes.ts";
 import { enqueue, logStep, progressUpdate, updateJob, type Job } from "./jobs.ts";
-import { ProjectSettingsSchema, STAGE_LABELS, type ProjectSettings, type Stage } from "./settings.ts";
+import { ProjectSettingsSchema, STAGE_LABELS, TWITCH_CAPTURE_MINUTES, type ProjectSettings, type Stage } from "./settings.ts";
 
 export interface PipelineDeps {
   db: Db;
   cfg: Config;
   transcriber(settings: ProjectSettings): Promise<TranscriptionProvider>;
-  evaluator(cache: JevCache): HookEvaluator;
+  evaluator(cache: JevCache, settings?: ProjectSettings): HookEvaluator;
   planner(settings: ProjectSettings): Promise<EditingPlanner>;
   /** Agents to try, in order, for a chat edit. Defaults to `planner` alone. */
   editPlanners?(settings: ProjectSettings): Promise<EditingPlanner[]>;
@@ -52,9 +55,12 @@ export interface PipelineDeps {
 export const QA_PASSES = 3;
 
 /** Jev answers cached in SQLite, keyed by a hash of the exact request. */
-export function dbJevCache(db: Db): JevCache {
+export function dbJevCache(db: Db, projectId?: string): JevCache {
   return {
-    get: async (k) => (await db.select().from(jevCache).where(eq(jevCache.key, k)).get())?.data as JevResponse | undefined,
+    get: async (k) => {
+      if (projectId) await db.insert(projectScores).values({ projectId, key: k }).onConflictDoNothing();
+      return (await db.select().from(jevCache).where(eq(jevCache.key, k)).get())?.data as JevResponse | undefined;
+    },
     set: async (k, v) => {
       await db.insert(jevCache).values({ key: k, data: v }).onConflictDoNothing();
     },
@@ -78,7 +84,10 @@ export interface NewProject {
 
 export async function createProject(deps: Pick<PipelineDeps, "db" | "cfg">, input: NewProject): Promise<{ projectId: string; jobId: string }> {
   if (!input.authorized) throw new Error("Confirm you own this video or are authorised to use it.");
-  const p = input.sourcePath.trim().replace(/^"(.*)"$/, "$1");
+  const raw = input.sourcePath.trim().replace(/^"(.*)"$/, "$1");
+  const twitch = twitchSource(raw);
+  if (twitch?.kind === "invalid") throw new Error("Paste a Twitch channel, video or clip link.");
+  const p = twitch?.url ?? raw;
   const settings = ProjectSettingsSchema.parse(input.settings ?? {});
   const id = randomUUID();
   if (isRemoteSource(p)) {
@@ -143,9 +152,15 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
   let source = project.sourcePath;
   let cover: string | undefined;
   let title = project.title;
+  const twitch = project.sourceUrl ? twitchSource(project.sourceUrl) : undefined;
   if (!source && project.sourceUrl) {
-    await stage("download", 0);
-    const d = await downloadSource(cfg, project.sourceUrl, dir, (f) => progressUpdate(db, job.id, { progress: f * 0.02, message: `Downloading: ${Math.round(f * 100)}%` }));
+    const live = twitch?.kind === "live";
+    const minutes = settings.twitchMinutes ?? TWITCH_CAPTURE_MINUTES[0];
+    await stage("download", 0, live ? "Connecting to Twitch" : undefined);
+    const d = await downloadSource(cfg, project.sourceUrl, dir, (f) => progressUpdate(db, job.id, {
+      progress: f * 0.02,
+      message: live ? "Recording Twitch · " + clock(f * minutes * 60) + " / " + minutes + ":00" : "Downloading: " + Math.round(f * 100) + "%",
+    }), minutes);
     source = d.path;
     cover = d.cover;
     // Replace the placeholder (the link's host name) with the real title.
@@ -197,10 +212,12 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
     .then((f) => f.scenes, () => [] as Scene[]);
   const videoId = project.youtubeMeta ? (project.youtubeMeta as YouTubeMeta).videoId : project.id;
   const max = settings.maxCandidates;
-  const evaluator = deps.evaluator(dbJevCache(db));
+  const evaluator = deps.evaluator(dbJevCache(db, project.id), settings);
 
   const provider = await deps.transcriber(settings);
-  const key = `${fileFingerprint(source)}:${provider.name}:${settings.model}:${settings.language ?? "auto"}`;
+  const fingerprint = fileFingerprint(source);
+  await db.insert(projectSources).values({ projectId: project.id, fingerprint }).onConflictDoNothing();
+  const key = `${fingerprint}:${provider.name}:${settings.model}:${settings.language ?? "auto"}`;
   const wav = join(dir, "audio.wav");
   let reader: LiveHookReader | undefined;
   let transcript = (await db.select().from(transcripts).where(eq(transcripts.cacheKey, key)).get())?.data as Transcript | undefined;
@@ -217,7 +234,8 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
     // Jev reads the words as they arrive and scores each settled part of the source.
     const hooksLog = join(dir, "hooks.live.jsonl");
     writeFileSync(hooksLog, "", "utf8");
-    reader = new LiveHookReader({
+    // Prompted projects select across the entire transcript before spending the scoring budget.
+    if (!settings.clipPrompt) reader = new LiveHookReader({
       videoId,
       preset: settings.preset,
       duration: info.duration,
@@ -234,7 +252,7 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
       },
       onHook: (c, e) => {
         appendFileSync(hooksLog, `${JSON.stringify({ start: c.start, end: c.end, score: e.final, hookType: e.hookType, opening: c.openingText })}\n`, "utf8");
-        lastHook = ` · Jev: ${e.final.toFixed(2)} hook at ${clock(c.start)} "${c.openingText.slice(0, 50)}${c.openingText.length > 50 ? "…" : ""}"`;
+        lastHook = ` · ${evaluator.name}: ${e.final.toFixed(2)} hook at ${clock(c.start)} "${c.openingText.slice(0, 50)}${c.openingText.length > 50 ? "…" : ""}"`;
       },
     });
     transcript = await provider.transcribe(wav, {
@@ -251,7 +269,7 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
     await db.insert(transcripts).values({ cacheKey: key, engine: transcript.engine, model: transcript.model, data: transcript }).onConflictDoNothing();
   }
   const captions = await captionTrack(deps, settings, transcript, {
-    url: project.sourceUrl,
+    url: twitch?.kind === "live" ? undefined : project.sourceUrl,
     dir,
     provider,
     key,
@@ -280,13 +298,20 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
   // After a live read, the same sentences Jev already scored (cache hits below).
   const spoken = transcript.words.length < 20 ? [] : reader ? await reader.finish(transcript.words) : findCandidates(videoId, transcript.words, settings.preset, { maxCandidates: max });
   const sentences = spoken.filter((c) => !outsideMain(profile, c));
+  const shortClip = twitch?.kind === "clip" && info.duration < DURATION_PRESETS[settings.preset].min;
+  const times = shortClip ? [0] : settings.clipPrompt ? promptTimes(settings.clipPrompt, transcript.words, scenes, info.duration) : [];
+  const focused = times.length
+    ? findMoments(videoId, signals, transcript.words, settings.preset, kind, Math.floor(max / 2), info.duration, undefined, times)
+    : [];
   const moments = findMoments(videoId, signals, transcript.words, settings.preset, kind, max, info.duration, profile);
-  const candidates = mixCandidates(sentences, moments, kind, max, CONTENT_TYPES[profile.type].share).map((c) => withScenes(withContent(attachMedia(c, signals, kind), profile), scenes));
+  const ids = new Set(focused.map((c) => c.id));
+  const general = mixCandidates(sentences, moments.filter((c) => !ids.has(c.id)), kind, max - focused.length, CONTENT_TYPES[profile.type].share);
+  const candidates = [...focused, ...general].map((c) => withScenes(withContent(attachMedia(c, signals, kind), profile), scenes));
   if (!candidates.length) throw new Error("No moments of the chosen length were found. Try a shorter duration preset.");
 
-  await stage("jev", 0.55, `Ranking ${candidates.length} candidates with Jev${reader?.hooks.length ? ` (${reader.hooks.length} already read live)` : ""}`);
+  await stage("jev", 0.55, `Ranking ${candidates.length} candidates with ${evaluator.name}${reader?.hooks.length ? ` (${reader.hooks.length} already read live)` : ""}`);
   const evaluations = await evaluator.evaluate(candidates, (done, total) => {
-    progressUpdate(db, job.id, { progress: 0.55 + (done / total) * 0.3, message: `Ranking hooks with Jev: ${done}/${total}` });
+    progressUpdate(db, job.id, { progress: 0.55 + (done / total) * 0.3, message: `Ranking hooks with ${evaluator.name}: ${done}/${total}` });
   });
   const byId = new Map(evaluations.map((e) => [e.candidateId, e]));
   const ranked = selectTop(
@@ -388,7 +413,7 @@ export async function planClip(
     template: settings.template === "auto" ? undefined : settings.template,
     captionPreset: settings.captionPreset === "auto" ? undefined : settings.captionPreset,
   };
-  const input = { candidate, words: transcript.words, evaluation, style };
+  const input = { candidate, words: transcript.words, evaluation, style, clipPrompt: settings.clipPrompt };
   const finish = (made: PlanDraft, by: string) => {
     const draft = styleDraft(made, edit, transcript.words, candidate, translated);
     if (style.template) draft.template = style.template;
@@ -454,6 +479,7 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
       const started = Date.now();
       await updateJob(db, job.id, { stage: "render", progress: 0, message: `Rendering ${quality}${note} with ${renderer.name}` });
       const rj: RenderJob = {
+        brollDir: join(projectDir(cfg, project.id), "broll"),
         sourcePath: project.sourcePath,
         source: project.sourceInfo as MediaInfo,
         plan: p,
@@ -577,15 +603,9 @@ export async function runEdit(deps: PipelineDeps, job: Job): Promise<void> {
   const info = project.sourceInfo as MediaInfo | null;
   const step = (line: string) => logStep(db, job.id, line);
   await updateJob(db, job.id, { stage: "plan", progress: 0.05 });
-  let plan = EditPlanSchema.parse(clip.plan);
+  const plan = EditPlanSchema.parse(clip.plan);
 
-  // Number the shots the way the viewer sees them: split at camera changes and frame each one, once.
-  if (plan.cuts.every((c) => !c.frame)) {
-    await step("Finding the shots");
-    const workDir = join(projectDir(cfg, project.id), "work", `edit-${clip.rank}`);
-    mkdirSync(workDir, { recursive: true });
-    plan = (await smartReframe(plan, { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: info, workDir, modelsDir: join(cfg.dataDir, "models"), facecam: hasFacecam(info, settings), onStep: (m) => void step(m) })).plan;
-  }
+  // Preserve the timeline's shot numbers. Automatic camera splits belong to rendering only.
 
   const saved = (() => {
     try {
@@ -626,9 +646,15 @@ export async function runEdit(deps: PipelineDeps, job: Job): Promise<void> {
     throw new Error(`${why}. The built-in editor understands requests like: ${EDIT_EXAMPLES.slice(0, 5).map((e) => `"${e}"`).join(", ")}`);
   }
 
+  draft.captionPosition ??= before.captionPosition;
   const changes = describeChanges(before, draft);
   for (const line of changes) await step(line);
   const next = compilePlan(candidate, words, draft, plan.planner, "final", saved.captions ?? words, { sourceDuration: info?.duration });
+  next.broll = fitBroll(plan.broll, next.outputDuration);
+  if (JSON.stringify(draft.emphasis) === JSON.stringify(before.emphasis)) {
+    next.captions = revisedCaptions(plan, next);
+  }
+  EditPlanSchema.parse(next);
   await step(`Clip is now ${next.outputDuration.toFixed(1)} s with ${next.cuts.length} shots`);
   await db.update(clips).set({ plan: next }).where(eq(clips.id, clip.id));
   await queueRenders(db, project.id, "preview", clip.id);

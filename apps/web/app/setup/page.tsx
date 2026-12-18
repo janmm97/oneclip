@@ -1,7 +1,7 @@
 "use client";
 
-import { CircleAlert, CircleCheck, CircleX, RefreshCw, Zap } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { CircleAlert, CircleCheck, CircleX, LogIn, LogOut, RefreshCw, Zap } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Button, Notice } from "@/components/ui";
 import { api, cn } from "@/lib/utils";
 
@@ -41,7 +41,7 @@ export default function Setup() {
         <div>
           <h1 className="text-[clamp(1.9rem,1rem+2vw,3.25rem)] leading-tight font-bold tracking-[-0.03em]">Check my computer</h1>
           <p className="mt-1 text-sm text-muted">
-            We check that everything OneClip needs is installed. Fix anything red, then make clips.
+            One and TypeSafe are needed for Jev scoring. Ollama, LM Studio and custom model servers can rank clips directly.
           </p>
         </div>
         <div className="flex gap-2">
@@ -61,7 +61,7 @@ export default function Setup() {
       {checks ? (
         <>
           <p className={cn("mt-6 text-sm font-medium", blocking ? "text-bad" : "text-good")}>
-            {blocking ? `${blocking} ${blocking === 1 ? "thing" : "things"} to fix before you can make clips` : "All set: go make clips!"}
+            {blocking ? `${blocking} checks need attention for the default workflow` : "Ready to make clips"}
           </p>
           <ul className="mt-3 divide-y divide-line glass rounded-xl">
             {checks.map((c) => {
@@ -75,7 +75,11 @@ export default function Setup() {
                       {!c.required ? <Badge>Nice to have</Badge> : null}
                     </p>
                     <p className="mt-0.5 break-words text-muted">{c.detail}</p>
-                    {!c.ok && c.fix ? <p className="mt-1 font-mono text-xs text-fg">{c.fix}</p> : null}
+                    {c.id === "youtube-login" ? (
+                      <YouTubeSignIn signedIn={c.ok} onChange={() => run(false)} />
+                    ) : !c.ok && c.fix ? (
+                      <p className="mt-1 font-mono text-xs text-fg">{c.fix}</p>
+                    ) : null}
                   </div>
                 </li>
               );
@@ -89,6 +93,106 @@ export default function Setup() {
           ))}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+interface YouTubeLogin {
+  signedIn: boolean;
+  state: "idle" | "waiting";
+  error?: string;
+}
+
+/**
+ * Sign in to YouTube once: OneClip opens YouTube's sign-in page in its own browser window,
+ * and when you close it, saves the sign-in for downloading YouTube links.
+ */
+function YouTubeSignIn({ signedIn, onChange }: { signedIn: boolean; onChange: () => void }) {
+  const [login, setLogin] = useState<YouTubeLogin>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+  // The parent passes a new callback on every render; a ref keeps polling from restarting.
+  const changed = useRef(onChange);
+  changed.current = onChange;
+
+  const stopPolling = useCallback(() => {
+    clearInterval(timer.current);
+    timer.current = undefined;
+  }, []);
+
+  const poll = useCallback(() => {
+    stopPolling();
+    timer.current = setInterval(async () => {
+      try {
+        const s = await api<YouTubeLogin>("/api/youtube-login");
+        setLogin(s);
+        if (s.state !== "waiting") {
+          stopPolling();
+          changed.current();
+        }
+      } catch (e) {
+        stopPolling();
+        setError((e as Error).message);
+      }
+    }, 2000);
+  }, [stopPolling]);
+
+  // Pick up a sign-in window that is already open (the page was reloaded while waiting).
+  useEffect(() => {
+    api<YouTubeLogin>("/api/youtube-login")
+      .then((s) => {
+        setLogin(s);
+        if (s.state === "waiting") poll();
+      })
+      .catch(() => undefined);
+    return stopPolling;
+  }, [poll, stopPolling]);
+
+  const act = async (action: "sign-in" | "sign-out") => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const s = await api<YouTubeLogin>("/api/youtube-login", { method: "POST", body: JSON.stringify({ action }) });
+      setLogin(s);
+      if (s.state === "waiting") poll();
+      else changed.current();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const waiting = login?.state === "waiting";
+  const problem = error ?? (!waiting ? login?.error : undefined);
+  return (
+    <div className="mt-2 grid gap-2">
+      {waiting ? (
+        <p className="text-fg">
+          A browser window opened on YouTube&apos;s sign-in page. Sign in there (a spare Google account is safest), then <strong>close that window</strong>. OneClip saves the sign-in when it closes.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {signedIn ? (
+          <>
+            <Button size="sm" onClick={() => act("sign-in")} loading={busy || waiting} disabled={busy || waiting}>
+              <LogIn aria-hidden />
+              Sign in again
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => act("sign-out")} disabled={busy || waiting}>
+              <LogOut aria-hidden />
+              Sign out
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="primary" onClick={() => act("sign-in")} loading={busy || waiting} disabled={busy || waiting}>
+            <LogIn aria-hidden />
+            {waiting ? "Waiting for the sign-in window to close…" : "Sign in to YouTube"}
+          </Button>
+        )}
+      </div>
+      {problem ? <Notice tone="warn">{problem}</Notice> : null}
     </div>
   );
 }

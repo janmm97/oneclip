@@ -1,7 +1,10 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
 import { ProcError, runProcess } from "../proc.ts";
+import { twitchSource, type TwitchSource } from "../twitch.ts";
+import { TWITCH_CAPTURE_MINUTES } from "../pipeline/settings.ts";
+import { youtubeCookieArgs } from "./youtube-login.ts";
 
 /** True for an http(s) link (YouTube, any video site, a podcast episode or a direct media URL). */
 export function isRemoteSource(input: string): boolean {
@@ -101,11 +104,17 @@ export interface DownloadedSource {
  * Downloads the best audio+video (≤1080p is plenty for 1080-wide shorts) from
  * any site yt-dlp supports, or the audio alone when there's no video (podcasts).
  */
-export async function downloadSource(cfg: Config, url: string, dir: string, onProgress?: (fraction: number) => void): Promise<DownloadedSource> {
+export async function downloadSource(cfg: Config, url: string, dir: string, onProgress?: (fraction: number) => void, twitchMinutes: number = TWITCH_CAPTURE_MINUTES[0]): Promise<DownloadedSource> {
+  const twitch = twitchSource(url);
+  if (twitch?.kind === "invalid") throw new Error("Paste a Twitch channel, video or clip link.");
+  url = twitch?.url ?? url;
   if (!isRemoteSource(url)) throw new Error("Only http(s) links can be downloaded.");
   const y = await resolveYtDlp(cfg);
+  if (twitch?.kind === "live") return captureTwitch(cfg, y, twitch, dir, twitchMinutes, onProgress);
+  const cookies = youtubeCookieArgs(cfg, url);
   const args = [
     ...y.pre,
+    ...cookies,
     "--no-playlist",
     "--newline",
     "--no-color",
@@ -116,7 +125,7 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
     "!is_live",
     "--socket-timeout",
     "30",
-    ...YOUTUBE_ARGS,
+    ...(twitch ? [] : YOUTUBE_ARGS),
     "-f",
     "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
     "--merge-output-format",
@@ -159,7 +168,7 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
     r = await attempt();
     path = findDownloaded(r.stdout, dir);
   }
-  if (r.code !== 0 || !path) throw new Error(downloadFailure(r.stdout, r.stderr));
+  if (r.code !== 0 || !path) throw new Error(downloadFailure(r.stdout, r.stderr, cookies.length > 0));
   let info: { title?: string; uploader?: string; channel?: string; webpage_url?: string; extractor_key?: string; id?: string } = {};
   try {
     info = JSON.parse(readFileSync(join(dir, "source.info.json"), "utf8"));
@@ -178,12 +187,59 @@ export async function downloadSource(cfg: Config, url: string, dir: string, onPr
   };
 }
 
+/** Resolve a single muxed stream, then own the recording process so a timeout stops FFmpeg too. */
+async function captureTwitch(
+  cfg: Config, y: YtDlp, source: Extract<TwitchSource, { kind: "live" }>, dir: string,
+  minutes: number, onProgress?: (fraction: number) => void,
+): Promise<DownloadedSource> {
+  if (!TWITCH_CAPTURE_MINUTES.some((n) => n === minutes)) throw new Error("Invalid Twitch recording length.");
+  const resolved = await runProcess(y.cmd, [
+    ...y.pre, "--ignore-config", "--no-playlist", "--match-filters", "is_live",
+    "-f", "best[height<=1080]/best", "--get-url", "--", source.url,
+  ], { timeoutMs: 90_000 });
+  const playlist = resolved.stdout.trim();
+  if (resolved.code !== 0 || !/^https:\/\/\S+$/i.test(playlist)) {
+    if (/offline|not (?:currently )?live|not streaming/i.test(resolved.stderr))
+      throw new Error("This Twitch channel is offline. Paste a past broadcast or clip link, or try again when the channel is live.");
+    throw new Error("Could not open this Twitch stream. Check that the channel is live and publicly accessible, or use a past broadcast link.");
+  }
+  const path = join(dir, "source.mp4");
+  const seconds = minutes * 60;
+  let last = -1;
+  const result = await runProcess(cfg.ffmpeg, [
+    "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-rw_timeout", "30000000",
+    "-i", playlist, "-t", String(seconds), "-c", "copy", "-movflags", "+faststart", path,
+  ], {
+    timeoutMs: (seconds + 90) * 1000,
+    onStdout(chunk) {
+      const us = chunk.match(/out_time_us=(\d+)/)?.[1];
+      if (!us) return;
+      const elapsed = Math.min(seconds, Math.floor(Number(us) / 1e6));
+      if (elapsed > last) onProgress?.(elapsed / seconds);
+      last = elapsed;
+    },
+  });
+  // Signed playback URLs may occur in FFmpeg diagnostics. Never persist them in the project.
+  if (result.code !== 0 || !existsSync(path)) throw new Error("Twitch recording failed. Check the stream and try again.");
+  const title = source.channel + " on Twitch";
+  const site = "TwitchStream";
+  writeFileSync(join(dir, "source.info.json"), JSON.stringify({ title, uploader: source.channel, extractor_key: site, was_live: true }));
+  return { path, title, uploader: source.channel, url: source.url, site, id: source.channel };
+}
+
 /**
  * Why yt-dlp left no file. A live stream skipped by `--match-filters !is_live`
  * exits 0 and says so on stdout, so stderr alone would give an empty reason.
+ * `signedIn`: the download already used OneClip's YouTube sign-in.
  */
-export function downloadFailure(stdout: string, stderr: string): string {
+export function downloadFailure(stdout: string, stderr: string, signedIn = false): string {
   if (/does not pass filter[^\n]*is_live/.test(stdout)) return "Live streams can't be clipped until they've ended. Try the link again once the stream is over.";
+  // "Sign in to confirm you're not a bot" / "…your age": YouTube wants a signed-in viewer.
+  if (/Sign in to confirm/i.test(stderr)) {
+    return signedIn
+      ? "YouTube asked to sign in again: OneClip's YouTube sign-in has expired or was signed out. Sign in to YouTube again on the Setup page (or run pnpm youtube-login), then try this link again."
+      : "YouTube wants a signed-in viewer for this link. Sign in to YouTube once on the Setup page (or run pnpm youtube-login), then try again.";
+  }
   if (/not a bot/i.test(stderr)) return "YouTube is limiting downloads from your internet connection right now. Try again in a few minutes, or download the video and drop the file in instead.";
   const lines = (s: string) => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const why = lines(stderr).filter((l) => /ERROR/.test(l)).pop() ?? lines(stderr).pop() ?? lines(stdout).filter((l) => !/^\[download\]\s+[\d.]+%/.test(l)).pop() ?? "yt-dlp didn't save a file.";

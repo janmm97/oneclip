@@ -6,15 +6,24 @@ import { CAPTION_PRESETS, RATIOS, TEMPLATES } from "../plan/schema.ts";
 import { MODEL_SIZES } from "../transcription/types.ts";
 
 export const CAPTION_MODES = ["english", "original", "off"] as const;
+export const CLIP_PROMPT_LIMIT = 1000;
+export const TWITCH_CAPTURE_MINUTES = [5, 10, 15, 30] as const;
+
+export const PlannerSchema = z.union([
+  z.enum(["auto", "openrouter", "claude-code", "codex", "opencode", "template", "astra", "muse"]),
+  z.templateLiteral([z.enum(["ollama:", "lmstudio:", "compatible:"]), z.string().min(1).max(160)]).refine((id) => !/[\r\n]/.test(id) && !id.endsWith(":") && id.length <= 171),
+]);
 
 export const ProjectSettingsSchema = z.object({
+  clipPrompt: z.string().trim().max(CLIP_PROMPT_LIMIT).transform((s) => s || undefined).optional(),
+  twitchMinutes: z.literal(TWITCH_CAPTURE_MINUTES).optional(),
   preset: z.enum(Object.keys(DURATION_PRESETS) as [keyof typeof DURATION_PRESETS, ...(keyof typeof DURATION_PRESETS)[]]).default("standard"),
   topN: z.number().int().min(1).max(20).default(5),
   maxCandidates: z.number().int().min(3).max(60).default(24),
   transcriber: z.enum(["auto", "faster-whisper", "whisper-onnx"]).default("auto"),
   model: z.enum(MODEL_SIZES).default("small"),
   language: z.string().regex(/^[a-z]{2,3}$/).optional(),
-  planner: z.enum(["auto", "openrouter", "claude-code", "codex", "opencode", "template"]).default("auto"),
+  planner: PlannerSchema.default("auto"),
   renderer: z.enum(["remotion", "ffmpeg"]).default("remotion"),
   template: z.enum(["auto", ...TEMPLATES]).default("auto"),
   captionPreset: z.enum(["auto", ...CAPTION_PRESETS]).default("auto"),
@@ -48,7 +57,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   signals: "Measuring sound and picture",
   scenes: "Looking at the scenes",
   candidates: "Finding hooks and moments",
-  jev: "Ranking hooks with Jev",
+  jev: "Ranking hooks",
   plan: "Planning edits",
   render: "Rendering",
 };

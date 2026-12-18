@@ -1,8 +1,10 @@
 import type { Config } from "./config.ts";
 import { OneClient, OneError } from "./one/client.ts";
 import { detectAgents, pickPlanner } from "./plan/planners.ts";
+import { discoverModels } from "./plan/models.ts";
 import { runProcess } from "./proc.ts";
 import { resolveYtDlp } from "./media/source.ts";
+import { youtubeLoginStatus } from "./media/youtube-login.ts";
 import { FfmpegRenderer } from "./render/ffmpeg-renderer.ts";
 import { FasterWhisperProvider, OnnxWhisperProvider } from "./transcription/providers.ts";
 
@@ -79,6 +81,8 @@ export async function runChecks(cfg: Config, opts: { one?: OneClient; testJev?: 
 
   const yt = await resolveYtDlp(cfg, false).then((y) => version(y.cmd, [...y.pre, "--version"])).catch(() => undefined);
   add({ id: "yt-dlp", label: "Links (yt-dlp)", required: false, ok: !!yt, detail: yt ? `yt-dlp ${yt}` : "not installed", fix: `Run: ${cfg.python} -m pip install -U "yt-dlp[default]" (needed for YouTube and other links; local files work without it)` });
+  const ytLogin = youtubeLoginStatus(cfg);
+  add({ id: "youtube-login", label: "YouTube sign-in", required: false, ok: ytLogin.signedIn, detail: ytLogin.signedIn ? "Signed in: YouTube links download as you" : "Not signed in. Only needed when YouTube says \"Sign in to confirm you're not a bot\"", fix: "Sign in to YouTube on the Setup page, or run pnpm youtube-login" });
 
   const fw = await new FasterWhisperProvider(cfg.python).available();
   const onnx = await new OnnxWhisperProvider().available();
@@ -88,6 +92,14 @@ export async function runChecks(cfg: Config, opts: { one?: OneClient; testJev?: 
   add({ id: "planner", label: "Editing agent", required: false, ok: !planner.name.startsWith("template"), detail: planner.name, fix: "Optional: run `one add open-router` for AI edit plans with cheap models (or install Claude Code, Codex or OpenCode); otherwise OneClip uses its deterministic template planner" });
   const local = (await detectAgents(cfg, one)).filter((a) => a.id !== "openrouter");
   const found = local.filter((a) => a.ok);
+  const models = await discoverModels().catch(() => []);
+  add({ id: "model-servers", label: "Local and custom models", required: false, ok: !!models.length,
+    detail: models.map(([, name]) => name).join(", ") || "No model server detected",
+    fix: "Start Ollama or LM Studio, or set ONECLIP_MODEL_URL to a compatible API. Refresh the editing agent list." });
+  add({ id: "direct-models", label: "GPT Astra and Muse Wonder", required: false,
+    ok: !!(process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.META_API_KEY || (await one.findOpenRouterConnection().catch(() => undefined))),
+    detail: `GPT Astra · Latest uses ${process.env.OPENAI_API_KEY ? "OpenAI" : process.env.OPENROUTER_API_KEY ? "OpenRouter" : "OpenRouter via One"}. Muse Wonder ${process.env.META_API_KEY ? "has a Meta key configured" : "requires META_API_KEY"}.`,
+    fix: "Set OPENAI_API_KEY or connect OpenRouter for Astra. Set META_API_KEY for Muse Wonder. Restart OneClip after changing environment variables." });
   add({ id: "chat-agent", label: "Chat edits (your coding agent)", required: false, ok: found.length > 0, detail: found.length ? found.map((a) => `${a.name} ${a.detail}`).join(", ") : "none found", fix: "Install Claude Code, Codex or OpenCode, or set CLAUDE_BIN / CODEX_BIN / OPENCODE_BIN in .env to its full path. Without one, chat edits use the built-in rules (\"split shot 2\", \"cut 3 s from the end\")." });
 
   if (opts.remotion) {

@@ -161,6 +161,8 @@ export function findMoments(
   duration = Math.max(s.loudness.length, s.motion.length),
   /** Music: only open inside the song (`main`), and favour the chorus. */
   focus?: { main?: { start: number; end: number }; choruses?: { start: number; end: number }[]; breaks?: { start: number; end: number }[] },
+  /** When provided, build windows around these hits instead of looking for peaks. */
+  requestedTimes?: number[],
 ): ClipCandidate[] {
   const { min, max: longest } = DURATION_PRESETS[preset];
   const target = Math.round((min + longest) / 2);
@@ -169,7 +171,7 @@ export function findMoments(
   const overall = avg(loud, 0, n, -90);
   const starts: { t: number; score: number }[] = [];
   const main = focus?.main;
-  for (let t = 0; t + min <= n; t++) {
+  for (let t = 0; !requestedTimes && t + min <= n; t++) {
     if (main && (t < main.start - 2 || t + min > main.end + 2)) continue;
     if (focus?.breaks?.some((b) => t + min > b.start && t < b.end)) continue;
     const chorus = focus?.choruses?.some((c) => t >= c.start - 2 && t <= c.start + 3) ? 2 : 0;
@@ -181,6 +183,11 @@ export function findMoments(
   }
   starts.sort((a, b) => b.score - a.score);
   const picked: number[] = [];
+  for (const at of requestedTimes ?? []) {
+    if (picked.length >= max) break;
+    const t = Math.max(0, Math.min(n - target, Math.floor(at - min / 2)));
+    if (picked.every((p) => Math.abs(p - t) >= min)) picked.push(t);
+  }
   for (const { t } of starts) {
     if (picked.length >= max) break;
     if (picked.every((p) => Math.abs(p - t) >= min)) picked.push(t);
@@ -191,7 +198,7 @@ export function findMoments(
   const stopAt = (t: number) => Math.min(n, t + longest, main ? Math.max(t + min, main.end + 2) : n, ...(focus?.breaks ?? []).filter((b) => b.start >= t + min).map((b) => b.start));
   return picked.map((t) => {
     const stop = stopAt(t);
-    let best = Math.min(stop, t + target);
+    let best = duration < min ? duration : Math.min(stop, t + target);
     let bestScore = -Infinity;
     for (let e = t + min; e <= stop; e++) {
       const boundary = ((s.motion[e] ?? 0) >= CUT_SCORE ? 0.5 : 0) + ((loud[e] ?? -90) < (loud[e - 1] ?? -90) - 6 ? 0.3 : 0);

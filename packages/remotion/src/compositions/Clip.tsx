@@ -1,8 +1,9 @@
 import { useMemo, type CSSProperties } from "react";
 import { AbsoluteFill, Audio, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
-import { captionFit, CAPTION_STYLES, frameOf, HOOK_COLOR, hookTitle, isAmount, MONEY_COLOR, panesOf, shownCaptions, type EditPlan } from "@oneclip/core/browser";
+import { captionFit, captionWidth, CAPTION_STYLES, frameOf, HOOK_COLOR, hookTitle, isAmount, MONEY_COLOR, panesOf, shownCaptions, type EditPlan } from "@oneclip/core/browser";
 
 export interface ClipProps {
+  brollUrls?: Record<string, string>;
   plan: EditPlan;
   /** URL of the source video (a 127.0.0.1 URL when rendering, a /api URL in the Player). */
   src: string;
@@ -110,13 +111,14 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
     // Centred on `y` of the frame height (a %-padding would be % of the width and put captions over faces).
     <AbsoluteFill>
       <div
+        data-oneclip-caption=""
         style={{
           position: "absolute",
-          left: "50%",
+          left: `${(plan.editing.captionPosition?.x ?? 0.5) * 100}%`,
           top: `${y * 100}%`,
           transform: `translate(-50%, -50%) scale(${enter})`,
           width: "max-content",
-          maxWidth: "84%",
+          maxWidth: `${captionWidth(plan) * 100}%`,
           textAlign: "center",
           fontFamily: `"${st.font}", Arial, sans-serif`,
           fontWeight: 900,
@@ -200,6 +202,12 @@ export function Clip(props: ClipProps) {
     <AbsoluteFill style={{ backgroundColor: "black" }}>
       <AbsoluteFill style={{ transform: `scale(${scale})`, opacity }}>
         <Footage {...props} />
+        {plan.broll?.map((b, i) => (
+          <Sequence key={i} from={Math.round(b.at * fps)} durationInFrames={Math.max(1, Math.round(b.duration * fps))}>
+            <OffthreadVideo src={b.asset === "source" ? props.src : props.brollUrls![b.asset]!}
+              muted trimBefore={Math.round(b.offset * fps)} style={cover(0.5, 0.5)} />
+          </Sequence>
+        ))}
       </AbsoluteFill>
       <Bed {...props} />
       {plan.template === "storytelling-short" && (

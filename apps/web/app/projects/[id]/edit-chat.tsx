@@ -3,6 +3,7 @@
 import { EDIT_EXAMPLES } from "@oneclip/core/browser";
 import { Check, CornerDownLeft, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { AgentPicker } from "@/components/agent-picker";
 import { Button, Notice } from "@/components/ui";
 import type { View } from "@/lib/use-project";
 import { api, cn } from "@/lib/utils";
@@ -45,7 +46,7 @@ function Steps({ edit, render }: { edit: Job; render?: Job }) {
 }
 
 /** Chat with the editor about one clip: each request becomes an edit job whose steps stream in as the worker makes them. */
-export function EditChat({ projectId, clipId, jobs, refresh }: { projectId: string; clipId: string; jobs: Job[]; refresh: () => Promise<void> }) {
+export function EditChat({ planner, projectId, clipId, jobs, refresh, submit, dirty, disabled }: { planner: string; projectId: string; clipId: string; jobs: Job[]; refresh: () => Promise<void>; submit: (instruction: string) => Promise<void>; dirty: boolean; disabled: boolean }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
@@ -59,9 +60,9 @@ export function EditChat({ projectId, clipId, jobs, refresh }: { projectId: stri
   // Say up front who will make the change: the user's own agent, or only the built-in rules.
   useEffect(() => {
     api<{ agents: string[]; aiOff: boolean }>(`/api/projects/${projectId}/edit`)
-      .then((r) => setAgent(r.agents[0] ? `Editing with ${r.agents[0]}` : r.aiOff ? "AI is off: built-in rules only" : "No coding agent found: built-in rules only"))
+      .then((r) => setAgent(r.agents[0] ? `${r.agents[0]}` : r.aiOff ? "Built-in rules · AI off" : "Built-in rules only"))
       .catch(() => setAgent(undefined));
-  }, [projectId]);
+  }, [projectId, planner]);
 
   // Scroll to the newest step whenever one arrives.
   useEffect(() => {
@@ -71,11 +72,11 @@ export function EditChat({ projectId, clipId, jobs, refresh }: { projectId: stri
   async function send(e?: FormEvent) {
     e?.preventDefault();
     const instruction = text.trim();
-    if (!instruction || working) return;
+    if (!instruction || working || sending || disabled) return;
     setSending(true);
     setError(undefined);
     try {
-      await api(`/api/projects/${projectId}/edit`, { method: "POST", body: JSON.stringify({ clipId, instruction }) });
+      await submit(instruction);
       setText("");
       await refresh();
     } catch (err) {
@@ -85,32 +86,37 @@ export function EditChat({ projectId, clipId, jobs, refresh }: { projectId: stri
     }
   }
 
+  async function changeAgent(choice: string) {
+    setSending(true);
+    setError(undefined);
+    try {
+      await api(`/api/projects/${projectId}/edit`, { method: "PUT", body: JSON.stringify({ planner: choice }) });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
   return (
-    <section aria-labelledby="edit-chat" className="glass-thick flex min-h-[28rem] flex-col rounded-xl lg:sticky lg:top-4 lg:h-[calc(100dvh-11.5rem)]">
-      <header className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <span className={cn("size-2 rounded-full", working ? "tally-live bg-tally" : "bg-line")} aria-hidden />
-        <h2 id="edit-chat" className="text-sm font-medium">
-          Ask for changes
-        </h2>
-        <span className="ml-auto text-xs text-muted">{working ? "Working on it…" : (agent ?? "Ready")}</span>
-      </header>
+    <section aria-labelledby="edit-chat" className="flex h-full min-h-0 flex-col">
+      <h2 id="edit-chat" className="sr-only">Edit assistant</h2>
 
       <ol ref={feed} className="grid flex-1 content-start gap-4 overflow-y-auto px-4 py-4" aria-live="polite">
         {edits.length ? (
           edits.map((e) => (
-            <li key={e.id} className="grid gap-2">
-              {/* iMessage-style: your request is the blue bubble on the right. */}
-              <p className="ml-8 justify-self-end rounded-[1.1rem] rounded-br-md bg-[#0071e3] px-3.5 py-2 text-sm text-white">{e.instruction}</p>
+            <li key={e.id} className="grid min-w-0 gap-2 wrap-anywhere">
+              <p className="ml-8 justify-self-end rounded-[1.1rem] rounded-br-md bg-fg px-3.5 py-2 text-sm text-bg wrap-anywhere">{e.instruction}</p>
               <Steps edit={e} render={renderAfter(e)} />
             </li>
           ))
         ) : (
           <li className="grid gap-3 text-sm text-muted">
-            <p>Tell it what to change in plain words. It edits the clip and shows a new preview.</p>
-            <p>Try:</p>
+            <p>Describe a change to this clip. Use shot numbers from the timeline.</p>
             <div className="flex flex-wrap gap-1.5">
               {EDIT_EXAMPLES.slice(0, 6).map((x) => (
-                <button key={x} onClick={() => setText(x)} className="press rounded-full border border-line bg-raised px-3 py-1 text-xs text-fg transition-colors duration-150 hover:border-tally/60">
+                <button key={x} onClick={() => setText(x)} className="press rounded-md border border-line bg-raised px-3 py-1 text-xs text-fg transition-colors duration-150 hover:border-tally/60">
                   {x}
                 </button>
               ))}
@@ -119,29 +125,36 @@ export function EditChat({ projectId, clipId, jobs, refresh }: { projectId: stri
         )}
       </ol>
 
-      <form onSubmit={send} className="grid gap-2 border-t border-line p-3">
+      <form onSubmit={send} className="grid min-w-0 shrink-0 grid-cols-1 gap-2 border-t border-line p-3">
+        {dirty && <p className="text-xs text-muted">Sending saves your timeline first.</p>}
         {error ? <Notice>{error}</Notice> : null}
         <label htmlFor="edit-input" className="sr-only">
           What should change?
         </label>
-        <textarea
-          id="edit-input"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) send(e);
-          }}
-          maxLength={500}
-          rows={2}
-          placeholder={working ? "Wait for this edit to finish…" : "Like 'make the words bigger'"}
-          className="w-full resize-none rounded-[1.1rem] border border-line bg-raised px-3.5 py-2 text-sm placeholder:text-muted focus:border-tally/60 focus:outline-none"
-        />
-        <div className="flex items-center gap-2">
-          <span className="num text-xs text-muted">{text.length > 400 ? `${text.length}/500` : "Enter to send · Shift+Enter for a new line"}</span>
-          <Button type="submit" size="sm" variant="primary" className="ml-auto" loading={sending} disabled={!text.trim() || working}>
-            <CornerDownLeft aria-hidden />
-            Send
-          </Button>
+        <div className="min-w-0 rounded-xl border border-line bg-raised focus-within:border-tally/60">
+          <textarea
+            id="edit-input"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) send(e);
+            }}
+            maxLength={500}
+            rows={2}
+            placeholder={working ? "Wait for this edit to finish…" : "Describe an edit…"}
+            className="block w-full resize-none bg-transparent px-3 py-2 text-sm placeholder:text-muted focus-visible:outline-none"
+          />
+          <div className="flex items-start justify-between gap-2 p-2 pt-1">
+            <AgentPicker compact value={planner} disabled={working || disabled || sending} onChange={changeAgent} />
+            <Button type="submit" size="sm" variant="primary" className="shrink-0 rounded-full" loading={sending} disabled={!text.trim() || working || disabled}>
+              <CornerDownLeft aria-hidden />
+              Send
+            </Button>
+          </div>
+        </div>
+        <div className="flex min-w-0 justify-between gap-2 text-xs text-muted">
+          {(working || planner === "auto") && <span className="truncate">{working ? "Working on it…" : agent}</span>}
+          <span className="num ml-auto shrink-0">{text.length > 400 ? `${text.length}/500` : "Shift+Enter for a new line"}</span>
         </div>
       </form>
     </section>

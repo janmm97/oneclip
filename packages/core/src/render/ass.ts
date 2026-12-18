@@ -63,7 +63,7 @@ export function hookTitle(plan: EditPlan): { lines: string[]; until: number; y: 
   let n = 1;
   for (let i = 2; i < words.length; i++) if (longer(i) < longer(n)) n = i;
   const lines = [words.slice(0, n).join(" "), words.slice(n).join(" ")].filter(Boolean).map((l) => l.toUpperCase());
-  return { lines, until: Math.min(plan.outputDuration, Math.max(1.2, Math.min(2, words.length * 0.3))), y: plan.captions[0]?.y ?? captionY(plan, 0) };
+  return { lines, until: Math.min(plan.outputDuration, Math.max(1.2, Math.min(2, words.length * 0.3))), y: plan.editing.captionPosition?.y ?? plan.captions[0]?.y ?? captionY(plan, 0) };
 }
 
 const KEYWORD_GAP = 2;
@@ -76,7 +76,7 @@ const KEYWORD_HOLD = 0.9;
 export function shownCaptions(plan: EditPlan): (Caption & { y: number })[] {
   const look = plan.editing.captionPreset;
   if (look === "none") return [];
-  const place = (c: Caption) => ({ ...c, y: c.y ?? captionY(plan, c.start) });
+  const place = (c: Caption) => ({ ...c, y: plan.editing.captionPosition?.y ?? c.y ?? captionY(plan, c.start) });
   if (look === "keywords") {
     const out: Caption[] = [];
     for (const page of plan.captions) {
@@ -125,12 +125,16 @@ export function assEscape(text: string): string {
 }
 
 /** How far to shrink a page so its longest word stays inside the caption width: neither renderer breaks a word. */
+export function captionWidth(plan: EditPlan) {
+  return 0.84 - 2 * Math.abs((plan.editing.captionPosition?.x ?? 0.5) - 0.5);
+}
+
 export function captionFit(plan: EditPlan, texts: string[]): number {
   const st = CAPTION_STYLES[plan.editing.captionPreset];
   // Arial Black's glyph widths in em, rounded up: narrow, wide, the rest.
   const ems = (w: string) => [...(st.upper ? w.toUpperCase() : w)].reduce((sum, c) => sum + (/[Iijl1.,'!:;|]/.test(c) ? 0.4 : /[MWmw%@]/.test(c) ? 1 : 0.8), 0);
   const longest = Math.max(1, ...texts.flatMap((t) => t.split(/\s+/)).map(ems));
-  return Math.min(1, (0.84 * plan.output.width) / (longest * plan.output.height * st.size * 0.85));
+  return Math.min(1, (captionWidth(plan) * plan.output.width) / (longest * plan.output.height * st.size * 0.85));
 }
 
 /**
@@ -140,6 +144,7 @@ export function captionFit(plan: EditPlan, texts: string[]): number {
 export function buildAss(plan: EditPlan): string {
   const st = CAPTION_STYLES[plan.editing.captionPreset];
   const { width: W, height: H } = plan.output;
+  const margin = Math.round(W * (1 - captionWidth(plan)) / 2);
   const size = Math.round(H * st.size * 0.85 * (LINE_HEIGHT[st.font] ?? 1));
   const head = [
     "[Script Info]",
@@ -151,13 +156,13 @@ export function buildAss(plan: EditPlan): string {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Cap,${st.font},${size},${st.primary},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${st.outline},2,5,${Math.round(W * 0.08)},${Math.round(W * 0.08)},0,1`,
+    `Style: Cap,${st.font},${size},${st.primary},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,${st.outline},2,5,${margin},${margin},0,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
   const lines: string[] = [];
-  const at = (y: number) => `\\an5\\pos(${Math.round(W / 2)},${Math.round(H * y)})`;
+  const at = (y: number) => `\\an5\\pos(${Math.round(W * (plan.editing.captionPosition?.x ?? 0.5))},${Math.round(H * y)})`;
   const line = (start: number, end: number, text: string) => lines.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Cap,,0,0,0,,${text}`);
   const hook = hookTitle(plan);
   if (hook) {

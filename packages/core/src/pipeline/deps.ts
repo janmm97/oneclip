@@ -1,6 +1,8 @@
 import type { Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
 import { JevHookEvaluator } from "../jev/evaluator.ts";
+import { isModel, ModelClient } from "../plan/models.ts";
+import { modelEvaluator, modelVision } from "./model-tasks.ts";
 import { OneClient } from "../one/client.ts";
 import { editPlanners, pickPlanner } from "../plan/planners.ts";
 import { FfmpegRenderer } from "../render/ffmpeg-renderer.ts";
@@ -17,12 +19,22 @@ export function createDeps(db: Db, cfg: Config, extra: { remotion?: VideoRendere
     db,
     cfg,
     transcriber: (s) => pickTranscriber(s.transcriber, cfg.python),
-    evaluator: (cache) => new JevHookEvaluator(one, { model: cfg.jevModel, concurrency: cfg.jevConcurrency, cache }),
+    evaluator: (cache, s) => s && /^(ollama|lmstudio|compatible):/.test(s.planner)
+      ? modelEvaluator(new ModelClient(s.planner, one), cache, s.clipPrompt)
+      : new JevHookEvaluator(one, { model: cfg.jevModel, concurrency: cfg.jevConcurrency, cache, clipPrompt: s?.clipPrompt }),
     planner: (s) => pickPlanner(s.planner, cfg, one),
     editPlanners: (s) => editPlanners(s.planner, cfg, one),
-    describer: (s) => pickDescriber(s.vision, { claudeBin: cfg.claudeBin }),
-    // Same rule as the scene describer: only with vision on and the user's Claude Code installed.
-    reviewer: async (s) => (s.qa === "off" || s.vision === "off" || !(await new ClaudeCodeVisionDescriber(cfg.claudeBin).available()) ? undefined : new ClaudeCodeRenderReviewer(cfg.claudeBin)),
+    describer: async (s) => {
+      if (s.vision === "off") return;
+      if (isModel(s.planner)) return modelVision(new ModelClient(s.planner, one));
+      if (s.planner === "auto" || s.planner === "claude-code") return pickDescriber(s.vision, { claudeBin: cfg.claudeBin });
+    },
+    reviewer: async (s) => {
+      if (s.qa === "off" || s.vision === "off") return;
+      if (isModel(s.planner)) return modelVision(new ModelClient(s.planner, one));
+      if ((s.planner === "auto" || s.planner === "claude-code") && await new ClaudeCodeVisionDescriber(cfg.claudeBin).available())
+        return new ClaudeCodeRenderReviewer(cfg.claudeBin);
+    },
     renderers: { ffmpeg: new FfmpegRenderer(cfg.ffmpeg), remotion: extra.remotion },
   };
 }

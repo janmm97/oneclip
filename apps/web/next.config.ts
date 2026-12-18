@@ -6,6 +6,7 @@ const config: NextConfig = {
   // Native/WASM ML runtime stays a plain Node require on the server.
   serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node"],
   poweredByHeader: false,
+  devIndicators: false,
   agentRules: false,
   async headers() {
     return [

@@ -95,7 +95,19 @@ export const jevCache = sqliteTable("jev_cache", {
   createdAt: integer("created_at").notNull().$defaultFn(now),
 });
 
+export const projectScores = sqliteTable("project_scores", {
+  projectId: text("project_id").notNull(),
+  key: text("key").notNull(),
+});
+
+export const projectSources = sqliteTable("project_sources", {
+  projectId: text("project_id").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+});
+
 export const DDL = `
+CREATE TABLE IF NOT EXISTS project_scores (project_id TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY(project_id, key));
+CREATE TABLE IF NOT EXISTS project_sources (project_id TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(project_id, fingerprint));
 CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, youtube_url TEXT, youtube_meta TEXT, source_path TEXT NOT NULL, source_url TEXT, source_info TEXT, settings TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', transcriber TEXT, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, clip_id TEXT, quality TEXT, ratio TEXT, instruction TEXT, log TEXT, status TEXT NOT NULL DEFAULT 'queued', stage TEXT, progress REAL NOT NULL DEFAULT 0, message TEXT, error TEXT, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, created_at);

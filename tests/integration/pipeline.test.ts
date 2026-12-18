@@ -22,6 +22,7 @@ import {
   type JevResponse,
   openDb,
   type PipelineDeps,
+  type PlanInput,
   queueRenders,
   runJob,
   schema,
@@ -248,6 +249,37 @@ describe.skipIf(!hasFfmpeg)("pipeline (integration, mocked transcriber and Jev)"
     expect(tried?.log).toEqual(expect.arrayContaining(["Asking Codex to edit", "Codex couldn't do it: model refused", "Trying the built-in editor"]));
     expect(tried?.error).toMatch(/^Codex couldn't make this change/);
   }, 300_000);
+
+  it("uses the prompt to select a requested moment and passes it to the editor", async () => {
+    const prompt = "Find the part about hiring engineers";
+    const plans: PlanInput[] = [];
+    const planner = new TemplatePlanner();
+    const prompted: PipelineDeps = {
+      ...deps,
+      evaluator: (cache, settings) => new JevHookEvaluator({
+        async executeJevDecision(req) {
+          expect(req.state).toMatchObject({ clip_prompt: prompt });
+          expect(req.questions.promptMatch?.type).toBe("score");
+          const result = await one.executeJevDecision(req);
+          const { clip_transcript } = req.state as { clip_transcript: string };
+          result.answers.promptMatch = { type: "score", score: clip_transcript.includes("hiring") ? 4 : 0 };
+          return result;
+        },
+      }, { model: "fixture", cache, concurrency: 1, clipPrompt: settings?.clipPrompt }),
+      planner: async () => ({
+        name: "test editor", available: () => planner.available(),
+        async plan(input) { plans.push(input); return planner.plan(input); },
+      }),
+    };
+    const { projectId: id } = await createProject(prompted, {
+      sourcePath: video, authorized: true, settings: { clipPrompt: prompt, preset: "quick", maxCandidates: 3, topN: 2 },
+    });
+    await runJob(prompted, (await claimNext(deps.db))!);
+    const [best] = await deps.db.select().from(schema.clips).where(eq(schema.clips.projectId, id)).all();
+    expect(best?.evaluation).toMatchObject({ promptMatch: 1 });
+    expect(plans[0]?.clipPrompt).toBe(prompt);
+    expect(plans[0]?.candidate.transcript).toContain("hiring");
+  }, 120_000);
 
   it("queues a link for download instead of rejecting it", async () => {
     const link = "https://youtu.be/icXUkIfZxyg?si=dd89rDAfK76Y8Znu";

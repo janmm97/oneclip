@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Changed
+- The project editor now puts the media library, preview, timeline and assistant in one workspace. Reorder shots, correct captions, add B-roll and undo or redo edits before saving.
+- Choose an editing agent when creating a project or chatting in the editor. Local and custom model servers can also rank clips and analyze frames.
 - Scene descriptions now come from the agent you run OneClip with. The "Scene vision" choice is gone from the web form: Claude Code (found as `CLAUDE_BIN`) looks at one frame per shot, 8 at a time, in print mode with no tools at all (the frames go in as images on stdin), with no MCP servers and no saved session. This sends one still frame per shot to Anthropic through your Claude Code and uses your Claude plan (about 1 call per 8 shots); `--vision off` keeps frames local. The LM Studio and OpenRouter vision options and their `ONECLIP_VISION_*` settings are removed. `pnpm clip --vision agent|off`; projects saved with `auto`, `local` or `openrouter` read as `agent`. Without Claude Code, the frames and contact sheets wait for your agent as before.
 
 ### Fixed
@@ -15,6 +17,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - A scream could lock the built-in Whisper (`whisper-onnx`) into one endless "Nooooo" that swallowed up to 30 seconds of speech, so the clip had no captions there. OneClip now transcribes that stretch again in two halves.
 
 ### Added
+- Describe the moments you want in a clip prompt, import Twitch clips and past broadcasts, or record a timed segment of a live channel.
+- Delete a project and its generated files from the project list or editor after confirming its title.
+- Sign in to YouTube once: when YouTube answers a link with "Sign in to confirm you're not a bot", click **Sign in to YouTube** on the Setup page (or run `pnpm youtube-login`). OneClip opens YouTube's sign-in page in a browser window with its own profile (`.oneclip/youtube-browser`); you sign in and close it, and OneClip reads that profile's youtube.com cookies through a headless copy of the same browser (DevTools protocol, so the browser decrypts them itself) and saves them for yt-dlp in `.oneclip/youtube-cookies.txt`. Downloads and subtitle fetches pass them with `--cookies` for YouTube links only. The bot-check error now says what to do instead of yt-dlp's cookie advice, and `pnpm run doctor` shows a "YouTube sign-in" line. `--sign-out` or **Sign out** forgets it.
 - Edit styles: clips now come out finished in the style their kind of video is posted in. Streams and gameplay get `streamer`, vlogs and sports `irl`, other footage `general`; podcasts, talks, music and film keep `classic`. Pick one with "Edit style" in the form or `pnpm clip --style`. Plans can ask for a punch-in on any shot with `close`, and can hold up to 200 shots (was 60).
 - Three caption looks, in both renderers, the form, plans and chat edits. `streamer` puts 1–3 white words at a time on the seam between facecam and game, after a short two-line title. `keywords` pops only the emphasised words, with amounts in green. `none` draws nothing.
 - Streamer layout: in streams and gameplay, OneClip finds the facecam in each shot (a steady bordered box around a small face) and puts it on top with the game below, in both renderers. A shot with no facecam is framed as before. Plans can ask for the same layout by hand: a `split` frame takes `seam` (the top pane's share of the height) and `zoom2` (the bottom pane's zoom).

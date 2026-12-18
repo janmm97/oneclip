@@ -1,4 +1,5 @@
 import { CROP_X } from "./frame.ts";
+import { totalDuration } from "./compile.ts";
 import type { EditPlan, Frame, PlanDraft, Segment } from "./schema.ts";
 
 /**
@@ -21,6 +22,7 @@ export function planToDraft(plan: EditPlan): PlanDraft {
   });
   const emphasis = [...new Set(plan.captions.flatMap((p) => p.words.filter((w) => w.emphasis).map((w) => w.text.replace(/[^\p{L}\p{N}%$']/gu, ""))))].filter(Boolean).slice(0, 30);
   return {
+    ...(plan.editing.captionPosition ? { captionPosition: plan.editing.captionPosition } : {}),
     template: plan.template,
     layout: plan.editing.layout,
     cropMode: plan.editing.cropMode,
@@ -41,6 +43,40 @@ export function planToDraft(plan: EditPlan): PlanDraft {
 const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+/** Carry corrected and deleted captions through a chat edit, including retimed or reordered shots.
+ * Freshly introduced audio still uses the transcript compiled for the revision. */
+export function revisedCaptions(before: EditPlan, after: EditPlan): EditPlan["captions"] {
+  const audio = (p: EditPlan) => {
+    let at = 0;
+    return p.cuts.map((c) => {
+      const start = c.audioFrom ?? c.start;
+      const span = { start, end: start + (c.end - c.start), at, speed: c.speed ?? 1, muted: !!c.muted };
+      at += totalDuration([c]);
+      return span;
+    });
+  };
+  const old = audio(before);
+  const next = audio(after);
+  if (JSON.stringify(old) === JSON.stringify(next)) return before.captions;
+  return next.flatMap((span, i) => {
+    if (span.muted) return [];
+    const covers = (s: typeof span) => !s.muted && s.start <= span.start + 0.001 && s.end >= span.end - 0.001;
+    const match = old[i] && covers(old[i]) ? old[i] : old.find(covers);
+    const source = match ?? span;
+    const from = source.at + (span.start - source.start) / source.speed;
+    const to = source.at + (span.end - source.start) / source.speed;
+    const shift = (t: number) => span.at + (clamp(t, from, to) - from) * source.speed / span.speed;
+    return (match ? before : after).captions.flatMap((page) => {
+      if (page.end <= from || page.start >= to) return [];
+      const words = page.words.filter((w) => {
+        const mid = (w.start + w.end) / 2;
+        return mid >= from && mid < to;
+      }).map((w) => ({ ...w, start: shift(w.start), end: shift(w.end) }));
+      return words.length ? [{ ...page, words, start: shift(page.start), end: shift(page.end) }] : [];
+    });
+  });
+}
+
 /** Which shots a clause names (0-based), or every shot. "shot 2", "shots 2-4", "shots 1 and 3", "first/last shot". */
 function shotsIn(text: string, count: number): number[] {
   const all = Array.from({ length: count }, (_, i) => i);
@@ -52,7 +88,7 @@ function shotsIn(text: string, count: number): number[] {
   for (const part of (m[1] as string).split(/,|and|&/)) {
     const [a, b] = part.split(/-|to/).map((s) => Number.parseInt(s, 10));
     if (!Number.isFinite(a)) continue;
-    for (let i = a as number; i <= (Number.isFinite(b) ? (b as number) : (a as number)); i++) if (i >= 1 && i <= count) picked.add(i - 1);
+    for (let i = a as number; i <= Math.min(count, Number.isFinite(b) ? (b as number) : (a as number)); i++) if (i >= 1) picked.add(i - 1);
   }
   return [...picked].sort((x, y) => x - y);
 }
@@ -107,6 +143,27 @@ export function applyInstruction(draft: PlanDraft, instruction: string): PlanDra
     else if (/\bfade/.test(t)) (d.transitionPreset = "fade"), (understood = true);
 
     // Shots: remove, frame, speed, sound.
+    if (/\b(captions?|subtitles?)\b/.test(t) && /\b(top|bottom|middle|center|centre|higher|lower|up|down|left|right)\b/.test(t)) {
+      const pos = d.captionPosition ?? { x: 0.5, y: 0.72 };
+      const y = /\btop\b/.test(t) ? 0.2 : /\bbottom\b/.test(t) ? 0.76 : /\b(middle|center|centre)\b/.test(t) ? 0.5
+        : /\b(up|higher)\b/.test(t) ? pos.y - 0.1 : /\b(down|lower)\b/.test(t) ? pos.y + 0.1 : pos.y;
+      const x = /\bleft\b/.test(t) ? 0.35 : /\bright\b/.test(t) ? 0.65 : /\b(center|centre)\b/.test(t) ? 0.5 : pos.x;
+      d.captionPosition = { x, y: clamp(round(y), 0.12, 0.88) };
+      understood = true;
+      continue;
+    }
+    const move = t.match(/^move shot (\d+) (before|after) shot (\d+)$/);
+    if (move) {
+      const from = Number(move[1]) - 1;
+      const to = Number(move[3]) - 1;
+      const shot = segs[from];
+      if (shot && segs[to] && from !== to) {
+        segs.splice(from, 1);
+        segs.splice(to - Number(from < to) + Number(move[2] === "after"), 0, shot);
+        understood = true;
+      }
+      continue;
+    }
     if (/\b(remove|delete|drop|cut out|skip)\b/.test(t) && /\b(shot|scene)/.test(t)) {
       const keep: Segment[] = segs.filter((_, i) => !ids.includes(i));
       if (keep.length && keep.length < segs.length) (d.segments = keep), (understood = true);
@@ -167,6 +224,8 @@ export function describeChanges(before: PlanDraft, after: PlanDraft): string[] {
       if ((s.volume ?? 1) !== (o.volume ?? 1)) out.push(`${n}: volume ${Math.round((s.volume ?? 1) * 100)}%`);
     });
   if (after.captionPreset !== before.captionPreset) out.push(`Captions: ${after.captionPreset}`);
+  if (after.captionPosition && (before.captionPosition?.x !== after.captionPosition.x || before.captionPosition?.y !== after.captionPosition.y))
+    out.push(`Moved captions to ${round(after.captionPosition.x * 100)}% across, ${round(after.captionPosition.y * 100)}% down`);
   if (after.transitionPreset !== before.transitionPreset) out.push(`Transitions: ${after.transitionPreset}`);
   if (after.zoomIntensity !== before.zoomIntensity || after.zoomAt.length !== before.zoomAt.length) out.push(after.zoomIntensity > 0 && after.zoomAt.length ? `Zoom punch-ins: ${after.zoomAt.length} at ${Math.round(after.zoomIntensity * 100)}%` : "Zoom punch-ins: off");
   if (after.title !== before.title) out.push(`Title: ${after.title}`);
@@ -175,4 +234,4 @@ export function describeChanges(before: PlanDraft, after: PlanDraft): string[] {
 }
 
 /** Examples the UI and error messages show. */
-export const EDIT_EXAMPLES = ["split shot 2", "show the whole shot on shot 1", "karaoke captions", "make it faster", "mute shot 3", "cut the first 2 seconds", "remove shot 4", "title: The one habit that changed everything"];
+export const EDIT_EXAMPLES = ["Move captions to the top", "Fit the first shot", "Karaoke captions", "Make it faster", "Mute the last shot", "Cut the first 2 seconds", "Move shot 2 before shot 1", "Remove shot 4"];

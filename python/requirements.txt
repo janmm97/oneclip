@@ -1,1 +1,3 @@
 faster-whisper>=1.2,<2
+# PyAV 19 dropped av.open(metadata_errors=...), which faster-whisper 1.2 passes when decoding audio.
+av>=11,<19
