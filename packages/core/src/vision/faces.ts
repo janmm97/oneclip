@@ -165,7 +165,7 @@ export async function faceSafeCaptions(
   o: { ffmpeg: string; sourcePath: string; source: { width: number; height: number } | null; workDir: string; modelsDir: string },
   sourceFaces?: FaceBox[][],
 ): Promise<EditPlan> {
-  if (!plan.captions.length || !o.source?.width || !o.source.height) return plan;
+  if (plan.editing.captionPosition || !plan.captions.length || !o.source?.width || !o.source.height) return plan;
   const src = o.source;
   try {
     const perCut: FaceBox[][] = [];

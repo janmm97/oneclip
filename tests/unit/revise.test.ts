@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyInstruction, type ClipCandidate, compilePlan, describeChanges, type PlanDraft, planToDraft, type Word } from "@oneclip/core";
+import { applyInstruction, applyManualEdit, type ClipCandidate, compilePlan, describeChanges, type PlanDraft, planToDraft, revisedCaptions, type Word } from "@oneclip/core";
 
 const w = (word: string, start: number, end = start + 0.4) => ({ word, start, end }) as Word;
 const words = [w("what", 10), w("a", 10.5), w("pass", 11), w("goal!", 30), w("unbelievable", 50), w("scenes", 51)];
@@ -37,6 +37,16 @@ describe("planToDraft", () => {
 });
 
 describe("applyInstruction", () => {
+  it("keeps hand edits when the assistant moves captions, reorders and changes speed", () => {
+    const edited = applyManualEdit(plan, { captions: [{ index: 0, text: "Corrected" }], captionPosition: { x: 0.4, y: 0.7 } });
+    const next = applyInstruction(planToDraft(edited), "Move captions to the top; move shot 2 before shot 1; make it faster")!;
+    expect(next.captionPosition).toEqual({ x: 0.4, y: 0.2 });
+    expect(next.segments?.map((s) => s.start)).toEqual([28, 10, 48]);
+    const compiled = compilePlan(cand, words, next, "agent");
+    expect(compiled.editing.captionPosition).toEqual(next.captionPosition);
+    expect(revisedCaptions(edited, compiled).flatMap((p) => p.words).find((w) => w.text === "Corrected")?.start).toBe(4);
+  });
+
   const seg = (d: PlanDraft | undefined, i: number) => d?.segments?.[i];
 
   it("targets the named shots only", () => {

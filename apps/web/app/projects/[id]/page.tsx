@@ -8,6 +8,7 @@ import { Button, ButtonLink, Meter, Notice } from "@/components/ui";
 import { useProject } from "@/lib/use-project";
 import { api, cn } from "@/lib/utils";
 import { Results } from "./results";
+import { DeleteProject } from "@/components/delete-project";
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -30,27 +31,34 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="truncate text-[clamp(1.5rem,1rem+1.2vw,2.5rem)] leading-tight font-bold tracking-[-0.03em]">{view.project.title}</h1>
-          <p className="mt-1 truncate font-mono text-xs text-muted">{view.project.fileName || view.project.sourceUrl}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg leading-tight font-semibold tracking-[-0.03em]">{view.project.title}</h1>
+          {!detected && <p className="truncate text-xs text-muted">{view.project.fileName || view.project.sourceUrl}</p>}
           {detected ? (
             <p className="mt-1 truncate text-xs text-muted" title={detected.reasons.join("; ")}>
-              Detected: {detected.summary}
+              {detected.summary}
             </p>
           ) : null}
         </div>
+        <DeleteProject id={id} title={view.project.title} />
         {view.project.status === "ready" ? (
-          <ButtonLink href={`/projects/${id}/exports`} aria-label={`My videos: ${exported} ${exported === 1 ? "video" : "videos"} saved`}>
+          <ButtonLink size="sm" href={`/projects/${id}/exports`} aria-label={`Exports: ${exported} ${exported === 1 ? "video" : "videos"} saved`}>
             <Film aria-hidden />
-            My videos
+            Exports
             <span className="num rounded-full bg-raised px-2 py-0.5 text-xs text-muted">
-              {exported} {exported === 1 ? "video" : "videos"}
+              {exported}
             </span>
           </ButtonLink>
         ) : null}
       </div>
 
+      {view.project.settings.clipPrompt ? (
+        <details className="mb-3 text-sm text-muted">
+          <summary className="cursor-pointer font-medium">Clip prompt</summary>
+          <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{view.project.settings.clipPrompt}</p>
+        </details>
+      ) : null}
       {analyzing ? <Processing link={Boolean(view.project.sourceUrl)} stage={analyze?.stage ?? null} progress={analyze?.progress ?? 0} message={analyze?.message ?? "Waiting for the worker"} /> : null}
 
       {view.project.status === "failed" ? (
@@ -75,7 +83,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           <Results projectId={id} view={view} clips={clips} refresh={refresh} />
         ) : (
           <p className="glass mt-8 rounded-lg px-4 py-10 text-center text-sm text-muted">
-            No complete thoughts fit this clip length. Try a shorter preset from{" "}
+            {view.project.settings.clipPrompt ? "No clips matched your prompt. Try a broader description in " : "No complete thoughts fit this clip length. Try a shorter preset from "}
             <Link href="/" className="text-fg underline underline-offset-4">
               a new project
             </Link>

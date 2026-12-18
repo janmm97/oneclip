@@ -15,6 +15,12 @@ export const TEMPLATES = ["podcast-short", "educational-short", "storytelling-sh
 /** How one shot fills the frame: crop and follow a subject, fit the whole shot over a blurred copy, or stack two subjects. */
 export const FRAME_MODES = ["crop", "fit", "split"] as const;
 const Frac = z.number().min(0).max(1);
+/** Explicit caption centre in frame coordinates. Omit to use automatic placement. */
+export const CaptionPositionSchema = z.object({
+  x: z.number().min(0.3).max(0.7),
+  y: z.number().min(0.12).max(0.88),
+});
+export type CaptionPosition = z.infer<typeof CaptionPositionSchema>;
 /**
  * A shot's framing. `x`/`y` place the crop window (0 = left/top edge of the scaled picture, 1 = right/bottom),
  * the same meaning as CSS object-position. `split`: the top pane uses x/y/zoom, the bottom one x2/y2/zoom2 (`zoom`
@@ -68,6 +74,7 @@ const Cut = z
 
 /** What an editing agent may decide. OneClip fills in the rest. */
 export const PlanDraftSchema = z.object({
+  captionPosition: CaptionPositionSchema.optional(),
   template: z.enum(TEMPLATES),
   layout: z.enum(LAYOUTS),
   cropMode: z.enum(CROP_MODES),
@@ -98,8 +105,28 @@ export const CaptionWordSchema = z.object({ text: z.string(), start: z.number(),
 /** `y`: where the page sits (centre, fraction of the frame height), set by face-safe placement; unset: the preset's default. */
 export const CaptionSchema = z.object({ start: z.number(), end: z.number(), words: z.array(CaptionWordSchema), y: z.number().min(0.05).max(0.95).optional() });
 
+/** Silent cutaways use output seconds. Asset identifiers are scoped to this project. */
+export const BrollSchema = z.object({
+  asset: z.union([z.literal("source"), z.string().uuid()]),
+  at: z.number().nonnegative(),
+  offset: z.number().nonnegative(),
+  duration: z.number().positive().max(600),
+});
+export type Broll = z.infer<typeof BrollSchema>;
+export type BrollAsset = { id: string; name: string; duration: number };
+
+export function fitBroll(items: Broll[] | undefined, duration: number, start = 0): Broll[] | undefined {
+  return items?.flatMap((item) => {
+    const head = Math.max(0, start - item.at);
+    const at = Math.max(item.at - start, 0);
+    const length = Math.min(duration - at, item.duration - head);
+    return length < 0.033 ? [] : [{ ...item, at, duration: length, offset: item.offset + head }];
+  });
+}
+
 /** The full, validated plan the renderers consume. Caption and zoom times are output time (after cuts). */
 export const EditPlanSchema = z.object({
+  broll: z.array(BrollSchema).max(40).optional(),
   version: z.literal(1),
   clipId: z.string().max(120),
   planner: z.string().max(60),
@@ -111,6 +138,7 @@ export const EditPlanSchema = z.object({
     fps: z.union([z.literal(24), z.literal(25), z.literal(30), z.literal(60)]),
   }),
   editing: z.object({
+    captionPosition: CaptionPositionSchema.optional(),
     removeSilences: z.boolean(),
     layout: z.enum(LAYOUTS),
     cropMode: z.enum(CROP_MODES),

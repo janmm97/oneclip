@@ -4,15 +4,15 @@
 
 OneClip is a free, open-source AI video clipper, an alternative to OpusClip and Ssemble that runs on your computer. Give it a long video, a YouTube link or a podcast and it finds the strongest hooks and turns them into captioned vertical shorts, so long video to shorts takes one app and no per-clip fee from OneClip. It is powered by [One](https://withone.ai), TypeSafe Jev and AI editing agents.
 
-- **Local first.** Transcription, cutting, captions and rendering all run on your machine. What leaves it: clip text, sent to Jev for scoring and, by default, to an AI planner (OpenRouter via One, Claude Code or OpenCode) for edit plans; and, when Claude Code is installed, one still frame per shot, sent through your Claude Code to describe the scenes. Pick the `template` planner and `--vision off` to keep it off every AI service except Jev ([Privacy](#privacy)).
-- **Ranked by Jev, not by vibes.** Every candidate clip gets six scored dimensions, a context check and a hook type from TypeSafe's Jev, and the ranking explains itself.
+- **Local processing.** Transcription, cutting, compositing and rendering run on this machine. Configure the editing agent and frame analysis before generating clips. See [Privacy](#privacy) for what each provider receives.
+- **Hook ranking.** The default pipeline uses Jev. Local and custom servers can score the same six dimensions, context and hook type directly.
 - **Real files out.** You get playable 1080×1920, 30 fps MP4s with word-by-word captions, ready to post.
 
 ![OneClip's Hook Results screen: three clips ranked by Jev with a live caption preview and per-dimension scores](docs/images/results.png)
 
 > **New to terminals, Claude Code or One?** Follow the [step-by-step getting-started guide](docs/GETTING-STARTED.md): it's illustrated and goes from a new computer to your first clips.
 
-> **One is required, not a sponsor link.** OneClip calls TypeSafe's Jev through the [One CLI](https://withone.ai). One holds your TypeSafe connection and credentials; OneClip never sees or stores an API key.
+> **Default setup.** OneClip calls TypeSafe’s Jev through the [One CLI](https://withone.ai). Select a local or custom server for a workflow that does not require Jev.
 
 ## Contents
 
@@ -100,16 +100,29 @@ Want to try it without your own footage? `pnpm sample` makes a synthetic test vi
 
 ## Using the app
 
-1. **Setup** shows the same checks as `pnpm run doctor`, with the exact fix for anything red. "Test Jev live" sends one small request.
-2. **New clip.** Paste a link (YouTube or any video, audio or podcast site yt-dlp supports) or the full path to a video or audio file on your computer, and tick that you own it or are authorised to edit it. Links are downloaded when the analysis starts; audio-only sources (podcasts, MP3s) are turned into a cover-art video first. Pick the clip length, how many clips to keep, the renderer, the edit planner and the captions:
+1. **Setup** shows the same checks as `pnpm run doctor` and explains how to resolve problems. "Test Jev live" sends one small request.
+2. **New project.** Paste a video or podcast link or the full path to a local media file and confirm that you have permission to edit it. Choose an editing agent in the prompt box. Pick a clip length, count and aspect ratios. Open **Editing, captions & AI** to choose the renderer and caption language.
+
+   **What should the AI clip?** Describe a topic, quote, timestamp or event in up to 1,000 characters. For example, “Find the winning play around 12:30 and keep the team’s reaction. Skip the lobby.” OneClip searches the transcript and available scene descriptions, scores candidates against your request and may return fewer clips if few match. Leave the box empty for automatic highlights.
+
+   **Twitch** accepts public channel links (such as `twitch.tv/channel`), past broadcast links and shared clips. For a live channel, choose 5, 10, 15 or 30 minutes (default 5). Recording begins when the worker connects. Analysis starts after recording. Use a VOD or clip for something that already happened.
    - **English (translated when needed)**, the default. For a link, OneClip uses the site's English subtitles when it has them (a K-pop video's official English lyrics, for example); otherwise Whisper translates the audio into English on your machine.
    - **Original language**: captions in the language that's spoken or sung.
    - **No captions**.
 
    **Content type** is **Auto-detect** by default. OneClip works out what the source is (music video, song, podcast or interview, talk or tutorial, live stream, gameplay, film or sketch, vlog, sports, or footage) from the page's title, tags and category and from the sound and picture. Each type tells Jev what the best clip looks like: the chorus or drop of a song, the payoff of a podcast story, the clutch play in gameplay. In a music video, OneClip finds where the song itself plays and which lyric repeats (the chorus). A spoken skit, intro or outro outside the song isn't picked, and if it is, it scores lower. Openings that are greetings or sponsor reads score lower in every type. If the guess is wrong, pick the type yourself. The project page shows what was detected, for example "Detected: Music video · song 1:08–4:48 · chorus at 1:42, 2:44, 4:17".
 3. **Processing** shows each stage live: probe, audio, transcribe, signals, candidates, Jev, plan. Talks, podcasts, songs, music videos, film scenes and silent footage all work: videos with no sound get a silent track and skip transcription. You can close the tab; the worker keeps going and resumes after a restart.
-4. **Hook results** lists the clips ranked by Jev. Pick one to see a live caption preview, the hook type, every score with its weight, any penalties and the transcript. Choose "Quick preview" (fast, low resolution) or "Render 1080p", and rate the pick good, average or bad. Ratings stay on your machine and feed `pnpm eval:hooks --feedback`.
+4. **Editor.** Choose a ranked clip from the toolbar or **Clips**. **Why this clip?** shows the original scores and transcript.
+   - Search **Shots** by dialogue. Drag a shot or a whole clip from the current project onto the video track. The insertion line shows where it will land. Click a shot or the **+** beside a clip to append it.
+   - Drag timeline shots to reorder them. Click the ruler to seek, then use the scissors to split the shot. The arrows move the selected shot. **Frame** controls cropping, split screen and trimming.
+   - Drag a visible caption in the preview to position the entire track. **Captions** lets you adjust the style, restore automatic placement or correct individual lines. Press Enter or leave the text field to apply a correction.
+   - Use **Undo** and **Redo** before saving. **Save** stores the sequence and queues a preview. Sending an **Assistant** request or exporting also saves any changes first.
+   - Try “Move shot 2 before shot 1” or “Move captions to the top”. The configured agent gets the current timeline. Built-in rules handle common requests when no agent is available.
+   - **Export** renders the selected clip in the project’s aspect ratios. **Export all** renders all ranked clips. Ratings stay on your machine and feed `pnpm eval:hooks --feedback`.
+   - Open **B-roll** in the library. Use **Browse videos** to import MP4, MOV, M4V, WebM or MKV files. Preview the imported copy and click **Add**, or click a project shot to use that instead. Each cutaway starts at the playhead and covers the picture while the main audio and captions continue. Select a B-roll block to change its timeline start, source offset and duration. B-roll uses absolute timeline positions. Trimming adjusts it and removes anything outside the clip. Each import accepts up to 512 MB and retains the first ten minutes. Removing a block keeps the project copy available for reuse.
 5. **Exports** plays every finished MP4, with a download link for each and "Download all (zip)".
+
+6. **Delete project.** Click the trash icon next to a project or in the editor and confirm its title. This permanently removes the project’s working folder, B-roll copies, exports, pending jobs, clips, feedback and associated database records. A running job must finish first. Original files outside OneClip and caches shared with other projects remain available.
 
 **Where your clips go.** Every 1080p clip is saved automatically in the `clips/` folder inside your OneClip folder, one subfolder per video: `clips/<video-title>-<id>/01-<clip-title>.mp4`, `02-…`, in rank order. You don't need to pick or create a folder; it's made on first use and git-ignored. Set `ONECLIP_CLIPS_DIR` to save them somewhere else. Quick previews stay in `.oneclip`.
 
@@ -130,6 +143,7 @@ A caption look or template you choose yourself wins over the style's. A translat
 |---|---|
 | `pnpm run setup [--skip-python] [--model base]` | First-run setup (see above) |
 | `pnpm run doctor [--test-jev]` | Checks Node, FFmpeg, libass, One, TypeSafe, Jev, transcription, editing agent, Remotion |
+| `pnpm youtube-login [--sign-out]` | Sign in to YouTube once, for links YouTube won't hand out without a sign-in (see [Troubleshooting](#troubleshooting)). Same as **Sign in to YouTube** on the Setup page |
 | `pnpm clip <video> [--preset standard] [--top 5] [--candidates 24] [--planner auto] [--renderer remotion] [--quality final] [--captions english\|original\|off] [--content auto\|music_video\|podcast\|gameplay\|…] [--style auto\|classic\|streamer\|irl\|general] [--no-render]` | The whole pipeline without the UI |
 | `pnpm clip <video> --vision agent\|off` | Whether your agent describes the shots (see [Editing with your agent](#editing-with-your-agent)) |
 | `pnpm run edit --plan edit.json (--project <id> \| --source video.mp4) [--ratio 9:16,16:9] [--quality preview] [--dry-run]` | Render an edit plan your agent (or you) wrote: shot order, borrowed audio, speed, mutes, audio bed |
@@ -180,6 +194,22 @@ Clips that overlap a better clip by more than half, or repeat its text, are drop
 
 **Measured on the bundled datasets** (29 live Jev calls, 2026-11-24): precision@2 83%, ranking agreement 100%, strong-hook recall 100%, false-positive rate 0%. The datasets are small and synthetic; treat these as a smoke test, not a benchmark.
 
+## Selecting an agent
+
+Choose an **Editing agent** directly in the prompt box for new projects. In **Assistant**, click the agent name beside **Send** to switch agents for future requests. **Refresh models** scans local and configured servers. Automatic mode keeps the existing agent order. New providers require an explicit selection.
+
+Set credentials in the environment that starts both the web server and worker, then restart OneClip. The variable names are listed in [.env.example](.env.example). Keep tokens out of project settings and source control.
+
+| Choice | Configuration |
+|---|---|
+| GPT Astra · Latest (`astra`) | Set `OPENAI_API_KEY` for the [OpenAI Responses API](https://developers.openai.com/api/docs/models/gpt-6.3-astra). OneClip checks the model list on each request and selects the highest numbered stable Astra available to that account. Otherwise it uses the [OpenRouter latest alias](https://openrouter.ai/~openai/gpt-astra-latest/) through `OPENROUTER_API_KEY` or the existing One connection. |
+| Muse Wonder (`muse`) | Set `META_API_KEY` for [Meta Model API](https://dev.meta.ai/docs/coding-agents). The model ID is `muse-wonder-1.0`. |
+| Ollama (`ollama:MODEL`) | Start [Ollama](https://docs.ollama.com/quickstart) on port 11434 and install a chat model. |
+| LM Studio (`lmstudio:MODEL`) | Start the [local server](https://lmstudio.ai/docs/developer/openai-compat) on port 1234. If authentication is enabled, set `LM_STUDIO_API_TOKEN`. |
+| Custom (`compatible:MODEL`) | Set `ONECLIP_MODEL_URL` to an OpenAI-compatible base URL including `/v1`. Use HTTPS or loopback HTTP. Set `ONECLIP_MODEL_KEY` when authentication is required. Set `ONECLIP_MODEL_ID` for servers without a models endpoint. |
+
+Local and custom models need Chat Completions and reliable JSON output. They also handle ranking. Vision requires image input support. Disable frame analysis for text-only models. The One CLI connection for Astra supports text only. The app never accepts an API endpoint or a secret in an edit request.
+
 ## How editing plans are made
 
 The planner turns a ranked clip into an `EditPlan`: template, layout, crop, caption style, emphasis words, title card, transitions. The planner only chooses within fixed options; OneClip fills in the timings and checks the whole plan with Zod before rendering.
@@ -190,7 +220,8 @@ The planner turns a ranked clip into an `EditPlan`: template, layout, crop, capt
 | `claude-code` | Runs `claude -p` with a JSON schema for the answer, all tools turned off, no MCP servers and no saved session |
 | `opencode` | Runs `opencode run` with the clip on stdin, every tool and permission denied and an empty working folder, and reads the first JSON object from the reply |
 | `template` | Deterministic rules, no AI, always available |
-| `auto` (default) | OpenRouter via One, then Claude Code, then OpenCode, then template |
+| `codex` | Runs Codex in an isolated read-only session |
+| `auto` (default) | OpenRouter via One, then Claude Code, Codex, OpenCode and finally template |
 
 If an agent's output doesn't validate, OneClip falls back to the template planner and shows why in the results.
 
@@ -207,7 +238,7 @@ Shots are described by the `vision` setting:
 
 | `vision` | Who describes the shots |
 |---|---|
-| `agent` (default) | The agent you run OneClip with: Claude Code (`CLAUDE_BIN`), in print mode with no tools at all (the frames go in as images, 8 per call), no MCP servers and no saved session. Uses your Claude plan: about 1 call per 8 shots. No extra model, key or server. If Claude Code isn't installed (or is the npm `claude.cmd` on Windows, see Troubleshooting), nobody, as with `off`. |
+| `agent` (default) | Automatic and Claude Code use Claude Code when installed. Direct Astra, Muse Wonder and compatible model servers use their selected endpoint for images. Other text-only routes skip frame descriptions. |
 | `off` | Nobody: your agent reads the frames and contact sheets itself when you ask it to edit. |
 
 Projects saved with the old choices (`auto`, `local`, `openrouter`) now read as `agent`.
@@ -260,9 +291,11 @@ Every render is checked with FFprobe (size, duration, H.264 video, an audio trac
 
 ## Privacy
 
-- Your video, audio and renders never leave your machine. With `vision` on `agent` (the default) and Claude Code installed, one still frame per shot goes to Anthropic through your own Claude Code. The quality check on final renders sends up to 40 frames of the finished clip the same way. Use `--vision off` to keep all frames local (it turns off both; set `qa: "off"` to skip the quality check alone).
-- Clip **text** (transcript excerpts) goes to TypeSafe through One for scoring, and to OpenRouter through One (or Claude Code or OpenCode) for edit plans. Pick the `template` planner to keep it off every AI service except TypeSafe.
-- Links are downloaded to your computer; nothing is uploaded to YouTube or anywhere else. There is no telemetry.
+- Video files, audio and renders are processed on your machine. When frame analysis is enabled, the vision provider receives sampled source frames and final review frames, including visible B-roll. Use `--vision off` to disable both.
+- Candidate text goes to Jev via One for scoring by default. Ollama, LM Studio and custom servers score directly. The selected planner receives clip text and editing instructions. Local servers can themselves be configured to forward requests, so check their settings.
+- An optional clip prompt is saved with the project and sent to the scorer and AI editing planner.
+- Links are downloaded locally. OneClip does not post videos or collect telemetry.
+- If you sign in to YouTube from OneClip, that browser profile (`.oneclip/youtube-browser`) and the youtube.com cookies saved from it (`.oneclip/youtube-cookies.txt`) stay on your machine and are only passed to yt-dlp for YouTube links. They sign yt-dlp in as you: keep them private, and note that a synced folder (OneDrive, Dropbox, iCloud) uploads them too; set `ONECLIP_DATA_DIR` to keep `.oneclip` elsewhere.
 - The web app listens on 127.0.0.1 only and rejects requests with another Host or Origin.
 - Projects, transcripts and the database live in `./.oneclip`, finished clips in `./clips` (both git-ignored). Delete both folders to delete everything.
 
@@ -273,6 +306,7 @@ Only process videos you own or are authorised to edit.
 | Symptom | Fix |
 |---|---|
 | Scenes are never described on Windows, though Claude Code is installed | An npm-installed Claude Code is `claude.cmd`, which OneClip can't start without a shell. Install the native build (`claude.exe`) or set `CLAUDE_BIN` to a `.exe` |
+| A YouTube link fails with "YouTube wants a signed-in viewer" ("Sign in to confirm you're not a bot") | YouTube asks some networks to sign in. On the **Setup** page, click **Sign in to YouTube** (or run `pnpm youtube-login`): a browser window opens on YouTube's sign-in page; sign in, then close it. OneClip saves the sign-in in `.oneclip/youtube-cookies.txt` and uses it for YouTube links only. A spare Google account is safest. **Sign out** (or `pnpm youtube-login --sign-out`) forgets it |
 | `pnpm setup` does something unexpected | Use `pnpm run setup`; `setup` and `doctor` are pnpm built-ins |
 | "One CLI not found" | `npm i -g @withone/cli`, or set `ONE_BIN` |
 | "TypeSafe not connected" | `one add typesafe`; if you have several, set `ONE_TYPESAFE_KEY` |

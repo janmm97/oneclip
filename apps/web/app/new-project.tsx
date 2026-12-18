@@ -1,15 +1,16 @@
 "use client";
 
-import { CONTENT_TYPES, DURATION_PRESETS, extractYouTubeId, RATIOS, type Ratio, type YouTubeMeta } from "@oneclip/core/browser";
-import { Check, Link2, Minus, Play, Plus } from "lucide-react";
+import { CLIP_PROMPT_LIMIT, CONTENT_TYPES, DURATION_PRESETS, extractYouTubeId, RATIOS, twitchSource, TWITCH_CAPTURE_MINUTES, type Ratio, type YouTubeMeta } from "@oneclip/core/browser";
+import { Check, ChevronDown, Link2, Minus, Play, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
+import { AgentPicker } from "@/components/agent-picker";
 import { Button, Field, Input, Notice, Segmented, Select } from "@/components/ui";
 import { clampTopN, TOP_N_MAX, TOP_N_MIN, toggleRatio } from "@/lib/form";
 import { api, cn } from "@/lib/utils";
 
 /** Plain names for the length presets; the seconds stay as a small second line so four segments fit a phone. */
-const LENGTH_NAMES: Record<string, string> = { quick: "Super short", short: "Short", standard: "Medium", extended: "Long" };
+const LENGTH_NAMES: Record<string, string> = { quick: "Quick", short: "Short", standard: "Medium", extended: "Long" };
 const PRESETS = Object.entries(DURATION_PRESETS).map(([k, v]) => {
   const range = v.label.match(/\((.+)\)/)?.[1];
   const name = LENGTH_NAMES[k] ?? v.label;
@@ -25,11 +26,12 @@ const RENDERERS = [
   ["remotion", "Animated (slower)"],
   ["ffmpeg", "Simple (faster)"],
 ] as const;
+const RECORDING_LENGTHS = TWITCH_CAPTURE_MINUTES.map((n) => [String(n), n + " min"] as const);
 
 /** A settings group, like a section in iOS Settings. */
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-4 rounded-lg border border-line bg-raised p-4">
+    <section className="grid min-w-0 gap-4 border-t border-line pt-5">
       <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h2>
       {children}
     </section>
@@ -68,27 +70,23 @@ const EDIT_HINTS: Record<string, string> = {
   classic: "Captions for every word, cuts at the pauses and small zooms.",
 };
 const CONTENT = [["auto", "Let OneClip guess"], ...Object.entries(CONTENT_TYPES).map(([k, v]) => [k, k === "footage" ? "Other" : v.label] as const)] as const;
-const PLANNERS = [
-  ["auto", "Automatic"],
-  ["openrouter", "Online AI (small cost)"],
-  ["claude-code", "Claude Code (on this computer)"],
-  ["codex", "Codex (on this computer)"],
-  ["opencode", "OpenCode (on this computer)"],
-  ["template", "Basic, no AI"],
-] as const;
+
 
 export function NewProject() {
   const router = useRouter();
   const [source, setSource] = useState("");
+  const [clipPrompt, setClipPrompt] = useState("");
+  const [minutes, setMinutes] = useState(String(TWITCH_CAPTURE_MINUTES[0]));
   const [meta, setMeta] = useState<YouTubeMeta>();
   const [authorized, setAuthorized] = useState(false);
-  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
+  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "auto", vision: "agent", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
   const [busy, setBusy] = useState<"meta" | "go">();
   const [error, setError] = useState<string>();
   const [needsTick, setNeedsTick] = useState(false);
   const ownership = useRef<HTMLInputElement>(null);
 
   const clean = source.trim().replace(/^"|"$/g, "");
+  const twitch = twitchSource(clean);
   const isLink = /^https?:\/\//i.test(clean);
 
   /** YouTube links get a title/thumbnail preview; other links show theirs once downloaded. */
@@ -108,6 +106,7 @@ export function NewProject() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (twitch?.kind === "invalid") return setError("Paste a Twitch channel, video or clip link.");
     if (!authorized) {
       setNeedsTick(true);
       return ownership.current?.focus();
@@ -117,7 +116,10 @@ export function NewProject() {
     try {
       const { projectId } = await api<{ projectId: string }>("/api/projects", {
         method: "POST",
-        body: JSON.stringify({ sourcePath: clean, authorized, youtubeUrl: extractYouTubeId(clean) ? clean : "", settings: s }),
+        body: JSON.stringify({
+          sourcePath: twitch?.url ?? clean, authorized, youtubeUrl: extractYouTubeId(clean) ? clean : "",
+          settings: { ...s, clipPrompt: clipPrompt.trim() || undefined, twitchMinutes: twitch?.kind === "live" ? Number(minutes) : undefined },
+        }),
       });
       router.push(`/projects/${projectId}`);
     } catch (e) {
@@ -127,10 +129,10 @@ export function NewProject() {
   }
 
   return (
-    <form onSubmit={submit} className="glass mt-8 grid gap-5 rounded-xl p-[clamp(1rem,1.6vw,1.75rem)]">
+    <form onSubmit={submit} className="glass mt-6 grid grid-cols-1 gap-5 rounded-xl p-[clamp(1rem,1.6vw,1.75rem)]">
       <Field
-        label="Your video"
-        hint="Paste a YouTube link (or any video link), or the full path to a video on this computer."
+        label="Video link or file path"
+        hint="Paste a YouTube link, Twitch channel, VOD, clip, other video URL or local file path."
       >
         <div className="flex gap-2">
           <Input
@@ -138,19 +140,28 @@ export function NewProject() {
             value={source}
             onChange={(e) => {
               setSource(e.target.value);
+              setError(undefined);
               setMeta(undefined);
             }}
             onBlur={lookup}
             placeholder="https://youtu.be/…  or  C:\Videos\episode-12.mp4"
             spellCheck={false}
-            className="font-mono"
+            className="min-w-0"
           />
-          <Button type="button" onClick={lookup} loading={busy === "meta"} disabled={!extractYouTubeId(clean)} aria-label="Preview video">
+          {extractYouTubeId(clean) ? <Button type="button" onClick={lookup} loading={busy === "meta"} aria-label="Preview video">
             <Link2 aria-hidden />
-          </Button>
+          </Button> : null}
         </div>
       </Field>
-      {meta ? (
+      {twitch?.kind === "live" ? (
+        <Row label="Live recording length" hint="Recording starts when the worker opens the stream. For earlier moments, paste a past broadcast link.">
+          <Segmented label="Live recording length" options={RECORDING_LENGTHS} value={minutes} onChange={setMinutes} />
+        </Row>
+      ) : twitch?.kind === "invalid" ? (
+        <p className="-mt-2 text-xs text-bad">Use a Twitch channel, past broadcast or individual clip link.</p>
+      ) : twitch ? (
+        <p className="-mt-2 text-xs text-muted">{twitch.kind === "vod" ? "Twitch past broadcast" : "Twitch clip"} · OneClip will download the recording for analysis.</p>
+      ) : meta ? (
         <div className="flex items-center gap-3 rounded-md border border-line bg-raised p-2">
           {/* oEmbed thumbnails are remote and tiny; next/image would need a remote pattern for one 120px image. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -164,12 +175,38 @@ export function NewProject() {
         <p className="-mt-2 text-xs text-muted">OneClip gets this video when it starts making clips.</p>
       ) : null}
 
-      <Group title="Your clips">
-        <Row label="How long?">
+      <div className="grid gap-1.5 text-sm">
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor="clip-prompt" className="font-medium">What should the AI clip?</label>
+          <span className="num text-xs text-muted">{clipPrompt.length ? clipPrompt.length + " / " + CLIP_PROMPT_LIMIT : "Optional"}</span>
+        </div>
+        <div className="min-w-0 rounded-xl border border-line bg-raised focus-within:border-tally/60">
+          <textarea
+            id="clip-prompt"
+            name="clipPrompt"
+            rows={3}
+            maxLength={CLIP_PROMPT_LIMIT}
+            value={clipPrompt}
+            onChange={(e) => setClipPrompt(e.target.value)}
+            aria-describedby="clip-prompt-hint"
+            placeholder={twitch ? "Find the last play of each round and keep my reaction after the win. Skip the lobby." : "Find the moment the guest explains how they got their first customer. Keep the punchline."}
+            className="block min-h-20 w-full resize-y bg-transparent px-3.5 py-2.5 text-fg placeholder:text-muted/70 focus-visible:outline-none"
+          />
+          <div className="mx-3 border-t border-line pt-1.5 pb-3">
+            <AgentPicker value={s.planner} disabled={busy === "go"} onChange={(planner) => setS({ ...s, planner })} />
+          </div>
+        </div>
+        <p id="clip-prompt-hint" className="text-xs text-muted">
+          {clipPrompt.trim() ? "Your prompt goes to the clip scorer and AI editor. You may get fewer clips if only a few moments match." : "Describe a topic, quote or moment, or leave this blank for automatic highlights."}
+        </p>
+      </div>
+
+      <Group title="Output">
+        <Row label="Clip length">
           <Segmented label="How long?" options={PRESETS} value={s.preset} onChange={(preset) => setS({ ...s, preset })} />
         </Row>
         <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-          <Row label="How many clips?">
+          <Row label="Clip count">
             <div className="flex h-10 w-fit items-center gap-1 rounded-md bg-raised p-1">
               <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Fewer clips" disabled={s.topN <= TOP_N_MIN} onClick={() => setS({ ...s, topN: clampTopN(s.topN - 1) })}>
                 <Minus aria-hidden />
@@ -182,7 +219,7 @@ export function NewProject() {
               </Button>
             </div>
           </Row>
-          <Row label="Where will you post?" hint={`${s.topN} clips × ${s.ratios.length} ${s.ratios.length === 1 ? "shape" : "shapes"} = ${s.topN * s.ratios.length} videos`}>
+          <Row label="Aspect ratios" hint={`${s.topN} clips × ${s.ratios.length} ${s.ratios.length === 1 ? "shape" : "shapes"} = ${s.topN * s.ratios.length} videos`}>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Where will you post?">
               {RATIOS.map((r) => {
                 const on = s.ratios.includes(r);
@@ -194,12 +231,12 @@ export function NewProject() {
                     aria-disabled={on && s.ratios.length === 1 ? true : undefined}
                     onClick={() => setS({ ...s, ratios: toggleRatio(s.ratios, r) })}
                     className={cn(
-                      "press inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[0.8125rem] font-medium",
+                      "press inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-[0.8125rem] font-medium",
                       on ? "border-tally/50 bg-tally/15 text-tally-fg" : "border-line text-muted hover:text-fg",
                     )}
                   >
                     {on ? <Check className="size-3.5" aria-hidden /> : null}
-                    {PLACES[r]}
+                    <span title={PLACES[r]}>{r}</span>
                   </button>
                 );
               })}
@@ -208,8 +245,10 @@ export function NewProject() {
         </div>
       </Group>
 
-      <Group title="Expert settings">
-        <Row label="Caption style">
+      <details className="group border-y border-line py-4">
+        <summary className="flex items-center justify-between text-sm font-medium">Editing, captions & AI<ChevronDown className="size-4 group-open:rotate-180" /></summary>
+        <div className="mt-4 grid gap-4">
+        <Row label="Renderer">
           <Segmented label="Caption style" options={RENDERERS} value={s.renderer} onChange={(renderer) => setS({ ...s, renderer })} />
         </Row>
         <Field label="Edit style" hint={EDIT_HINTS[s.editStyle]}>
@@ -221,11 +260,13 @@ export function NewProject() {
         <Field label="What kind of video is it?" hint="Helps Jev, OneClip's clip judge, spot the best part: the chorus of a song, the end of a story, the big play in a game.">
           <Select options={CONTENT} value={s.content} onChange={(e) => setS({ ...s, content: e.target.value })} />
         </Field>
-        <Field label="AI helper" hint="Automatic tries the online AI, then Claude Code, Codex and OpenCode, then the basic one. Chat edits use your coding agent first. The words of each clip go to the AI helper you pick (and to Jev). Pick Basic to keep this step on this computer.">
-          <Select options={PLANNERS} value={s.planner} onChange={(e) => setS({ ...s, planner: e.target.value })} />
-        </Field>
-        <p className="text-xs text-muted">Uses a little Jev credit for each moment it checks. Making clips again from the same video is free.</p>
-      </Group>
+        <label className="flex items-start gap-2 text-sm">
+          <input className="mt-1 accent-tally" type="checkbox" checked={s.vision !== "off"} onChange={(e) => setS({ ...s, vision: e.target.checked ? "agent" : "off" })} />
+          Allow a supported vision model to receive scene and export frames
+        </label>
+        <p className="text-xs text-muted">{/^(ollama|lmstudio|compatible):/.test(s.planner) ? "The selected server processes transcripts and ranks clips. Turn off frame analysis for text-only models." : "Jev ranks candidate clips using the transcript. The selected editing agent also receives clip text."}</p>
+      </div>
+      </details>
 
       <label className="flex items-start gap-2.5 text-sm">
         <input
@@ -251,9 +292,9 @@ export function NewProject() {
       {error ? <Notice>{error}</Notice> : null}
 
       <div className="flex items-center justify-end gap-4">
-        <Button type="submit" variant="primary" loading={busy === "go"}>
+        <Button type="submit" className="w-full" variant="primary" loading={busy === "go"}>
           <Play aria-hidden />
-          Make my clips
+          {twitch?.kind === "live" ? "Record and generate clips" : "Generate clips"}
         </Button>
       </div>
     </form>

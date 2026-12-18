@@ -136,6 +136,12 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
   parts.push(`${plan.cuts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${n}:v=1:a=1[vc][ac]`);
 
   let chain = "[vc]";
+  for (const [i, item] of (plan.broll ?? []).entries()) {
+    const input = windows.length + i;
+    parts.push(`[${input}:v]fps=${fps},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,setpts=PTS-STARTPTS+${f(item.at)}/TB[br${i}]`);
+    parts.push(`${chain}[br${i}]overlay=eof_action=pass:enable='gte(t,${f(item.at)})*lt(t,${f(item.at + item.duration)})'[mix${i}]`);
+    chain = `[mix${i}]`;
+  }
 
   const filters: string[] = [];
   if (plan.zoomEvents.length) {
@@ -189,6 +195,8 @@ export class FfmpegRenderer implements VideoRenderer {
     const args = [
       "-y", "-hide_banner", "-v", "error", "-stats",
       ...windows.flatMap((w) => ["-ss", f(w.start), "-t", f(w.end - w.start), "-i", job.sourcePath]),
+      ...(plan.broll ?? []).flatMap((b) => ["-ss", f(b.offset), "-t", f(b.duration), "-i",
+        b.asset === "source" ? job.sourcePath : join(job.brollDir!, b.asset + ".mp4")]),
       ...graphArgs(graph, job.workDir),
       "-map", "[vout]", "-map", "[aout]",
       "-c:v", "libx264", "-preset", final ? "medium" : "veryfast", "-crf", final ? "20" : "28",

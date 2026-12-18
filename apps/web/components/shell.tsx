@@ -1,18 +1,12 @@
 "use client";
 
-import { Moon, Plus, Stethoscope } from "lucide-react";
+import { FolderOpen, Moon, Plus, Settings2, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BrandLogo, BrandMark } from "@/components/brand";
-import { Switch } from "@/components/ui";
+import { BrandLogo } from "@/components/brand";
+import { Button } from "@/components/ui";
 import { THEME_KEY, type Theme } from "@/lib/theme";
-import { cn } from "@/lib/utils";
-
-const NAV = [
-  { href: "/", label: "New clip", icon: Plus, match: (p: string) => p === "/" || p.startsWith("/projects") },
-  { href: "/setup", label: "Check my computer", icon: Stethoscope, match: (p: string) => p.startsWith("/setup") },
-] as const;
 
 function useTheme() {
   const [theme, setTheme] = useState<Theme>("dark");
@@ -27,85 +21,31 @@ function useTheme() {
   return [theme, set] as const;
 }
 
-function Logo({ withName = true }: { withName?: boolean }) {
-  return (
-    <Link href="/" className="flex items-center text-fg" aria-label="OneClip home">
-      {withName ? <BrandLogo className="h-7 w-auto" /> : <BrandMark className="size-8" />}
-    </Link>
-  );
-}
-
-/**
- * App frame. Desktop (≥1280px): glass sidebar. Tablet: the sidebar folds to an icon rail.
- * Phone (<768px): compact top bar and an iOS bottom tab bar.
- */
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [theme, setTheme] = useTheme();
   const dark = theme === "dark";
-
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[4.75rem_minmax(0,1fr)] xl:grid-cols-[15.5rem_minmax(0,1fr)]">
-      <aside className="glass-thick sticky top-0 z-20 hidden h-dvh flex-col gap-6 rounded-none border-y-0 border-l-0 p-3 md:flex xl:p-4">
-        <div className="flex justify-center pt-1 xl:justify-start xl:px-2">
-          <span className="xl:hidden">
-            <Logo withName={false} />
-          </span>
-          <span className="hidden xl:block">
-            <Logo />
-          </span>
-        </div>
-        <nav aria-label="Main" className="grid gap-1">
-          {NAV.map(({ href, label, icon: Icon, match }) => {
-            const on = match(path);
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={on ? "page" : undefined}
-                title={label}
-                className={cn(
-                  "press flex h-10 items-center justify-center gap-3 rounded-md text-sm font-medium xl:justify-start xl:px-3",
-                  on ? "bg-tally/15 text-tally-fg" : "text-muted hover:bg-raised hover:text-fg",
-                )}
-              >
-                <Icon className="size-[1.1rem] shrink-0" aria-hidden />
-                <span className="sr-only xl:not-sr-only">{label}</span>
-              </Link>
-            );
-          })}
+    <>
+      <header className="flex h-14 items-center gap-3 border-b border-white/15 bg-black px-4 text-sm text-white sm:gap-6 sm:px-7">
+        <Link href="/" aria-label="OneClip home"><BrandLogo className="h-6 w-auto" /></Link>
+        <nav aria-label="Main" className="flex flex-1 items-center gap-3 sm:gap-6">
+          <Link href="/#projects" className="flex items-center gap-2 text-white/75 hover:text-white" aria-label="Projects">
+            <FolderOpen className="size-4" /><span className="hidden sm:inline">Projects</span>
+          </Link>
+          <Link href="/setup" className="flex items-center gap-2 text-white/75 hover:text-white" aria-label="Setup">
+            <Settings2 className="size-4" /><span className="hidden sm:inline">Setup</span>
+          </Link>
+          <Button className="ml-auto text-white/75 hover:bg-white/15 hover:text-white" size="icon" variant="ghost"
+            aria-label={dark ? "Use light mode" : "Use dark mode"} onClick={() => setTheme(dark ? "light" : "dark")}>
+            {dark ? <Sun /> : <Moon />}
+          </Button>
+          {path !== "/" && <Link href="/" className="flex items-center gap-1 rounded-md bg-white px-3 py-2 text-xs font-semibold text-black">
+            <Plus className="size-4" />New<span className="hidden sm:inline">project</span>
+          </Link>}
         </nav>
-        <div className="mt-auto grid gap-3">
-          <p className="hidden px-2 text-xs leading-relaxed text-muted xl:block">Your videos stay on this computer. Only the words go to the AI.</p>
-          <div className="flex items-center justify-center gap-3 rounded-md bg-raised p-2 xl:justify-between xl:px-3">
-            <span className="hidden items-center gap-2 whitespace-nowrap text-sm xl:flex">
-              <Moon className="size-4 text-muted" aria-hidden />
-              Dark mode
-            </span>
-            <Switch checked={dark} onChange={(on) => setTheme(on ? "dark" : "light")} label="Dark appearance" />
-          </div>
-        </div>
-      </aside>
-
-      <header className="glass-thick sticky top-0 z-20 flex h-14 items-center gap-3 rounded-none border-x-0 border-t-0 px-4 md:hidden">
-        <Logo />
-        <Switch checked={dark} onChange={(on) => setTheme(on ? "dark" : "light")} label="Dark appearance" className="ml-auto" />
       </header>
-
-      {/* Full width: the editor uses the whole screen; pages that read better narrow cap themselves. */}
-      <main className="min-w-0 px-[clamp(1rem,2.2vw,3rem)] pt-6 pb-28 md:pb-8">{children}</main>
-
-      <nav aria-label="Tabs" className="glass-thick fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 rounded-none border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] md:hidden">
-        {NAV.map(({ href, label, icon: Icon, match }) => {
-          const on = match(path);
-          return (
-            <Link key={href} href={href} aria-current={on ? "page" : undefined} className={cn("press grid justify-items-center gap-0.5 py-2 text-[0.6875rem] font-medium", on ? "text-tally-fg" : "text-muted")}>
-              <Icon className="size-5" aria-hidden />
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
-    </div>
+      <main className={path.startsWith("/projects/") ? "px-3 pb-5 sm:px-5" : "px-4 py-8 sm:px-8"}>{children}</main>
+    </>
   );
 }

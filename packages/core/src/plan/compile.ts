@@ -250,6 +250,7 @@ export function compilePlan(
     sourceEnd: Math.max(...used.map((r) => r.end)),
     output: OUTPUT_PRESETS[output],
     editing: {
+      ...(draft.captionPosition ? { captionPosition: draft.captionPosition } : {}),
       removeSilences: mix ? false : draft.removeSilences,
       layout: draft.layout,
       cropMode: draft.cropMode,

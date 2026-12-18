@@ -4,11 +4,11 @@ import { type ComponentProps, type ReactNode, useId } from "react";
 import { cn } from "@/lib/utils";
 
 const button = cva(
-  "press inline-flex items-center justify-center gap-2 rounded-full text-sm font-medium disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
+  "press inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        primary: "bg-tally text-tally-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.35)] hover:brightness-110",
+        primary: "bg-tally text-tally-ink hover:opacity-85",
         outline: "border border-line bg-raised text-fg backdrop-blur-md hover:bg-line",
         ghost: "text-muted hover:bg-raised hover:text-fg",
       },
@@ -107,7 +107,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
         <label
           key={v}
           className={cn(
-            "press grid min-h-8 cursor-pointer place-items-center rounded-[0.6rem] px-2 text-center text-[0.8125rem] font-medium has-focus-visible:outline-2 has-focus-visible:outline-tally",
+            "press grid min-h-8 cursor-pointer place-items-center rounded-sm px-2 text-center text-[0.8125rem] font-medium has-focus-visible:outline-2 has-focus-visible:outline-tally",
             v === value ? "bg-panel-strong text-fg shadow-[0_1px_3px_rgb(0_0_0/0.25)]" : "text-muted hover:text-fg",
           )}
         >
@@ -132,7 +132,7 @@ export function Switch({ checked, onChange, label, className }: { checked: boole
     >
       <span
         className={cn(
-          "absolute top-0.5 left-0.5 size-[1.65rem] rounded-full bg-white shadow-[0_2px_6px_rgb(0_0_0/0.3)] transition-transform duration-300 ease-(--ease-spring)",
+          "absolute top-0.5 left-0.5 size-[1.65rem] rounded-full bg-tally-ink shadow-[0_2px_6px_rgb(0_0_0/0.3)] transition-transform duration-300 ease-(--ease-spring)",
           checked && "translate-x-[1.25rem]",
         )}
         aria-hidden

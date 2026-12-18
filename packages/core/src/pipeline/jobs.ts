@@ -16,10 +16,11 @@ export async function enqueue(db: Db, job: { projectId: string; kind: "analyze" 
 export async function claimNext(db: Db): Promise<Job | undefined> {
   const next = await db.select().from(jobs).where(eq(jobs.status, "queued")).orderBy(asc(jobs.createdAt)).limit(1).get();
   if (!next) return undefined;
-  await db
+  const claimed = await db
     .update(jobs)
     .set({ status: "running", attempts: next.attempts + 1, updatedAt: Date.now() })
-    .where(and(eq(jobs.id, next.id), eq(jobs.status, "queued")));
+    .where(and(eq(jobs.id, next.id), eq(jobs.status, "queued"))).returning({ id: jobs.id });
+  if (!claimed.length) return;
   return { ...next, status: "running", attempts: next.attempts + 1 };
 }
 

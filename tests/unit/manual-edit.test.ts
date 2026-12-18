@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyManualEdit, EditPlanSchema, type EditPlan } from "@oneclip/core";
+import { applyManualEdit, buildAss, EditPlanSchema, shownCaptions, type EditPlan } from "@oneclip/core";
 
 const w = (text: string, start: number, end: number) => ({ text, start, end, emphasis: false });
 const plan: EditPlan = EditPlanSchema.parse({
@@ -31,6 +31,48 @@ const plan: EditPlan = EditPlanSchema.parse({
 const text = (p: EditPlan) => p.captions.map((c) => c.words.map((x) => x.text).join(" "));
 
 describe("manual edit", () => {
+  it("keeps audio and captions beneath B-roll and advances its offset on a trim", () => {
+    const b = { asset: "source", at: 1, duration: 3, offset: 22 };
+    const next = applyManualEdit(plan, { broll: [b] });
+    expect(next.cuts).toEqual(plan.cuts);
+    expect(next.captions).toEqual(plan.captions);
+    expect(next.outputDuration).toBe(plan.outputDuration);
+    expect(applyManualEdit(next, { trim: { start: 2, end: 3.5 } }).broll).toEqual([{ ...b, at: 0, duration: 1.5, offset: 23 }]);
+    expect(() => applyManualEdit(plan, { broll: [b, b] })).toThrow(/overlap/);
+    expect(() => applyManualEdit(plan, { broll: [{ ...b, asset: "../other" }] })).toThrow();
+    expect(applyManualEdit(next, { broll: [] }).broll).toEqual([]);
+  });
+
+  it("places captions in both render paths and can reset placement", () => {
+    const moved = applyManualEdit(plan, { captionPosition: { x: 0.4, y: 0.25 } });
+    expect(shownCaptions(moved).every((p) => p.y === 0.25)).toBe(true);
+    expect(buildAss(moved)).toContain("\\pos(432,480)");
+    expect(applyManualEdit(moved, { captionPosition: null }).editing.captionPosition).toBeUndefined();
+    expect(() => applyManualEdit(plan, { captionPosition: { x: 1.5, y: -1 } })).toThrow();
+  });
+
+  it("inserts another clip at a shot boundary, preserving both sets of captions and zooms", () => {
+    const library = new Map([["clip-other", plan]]);
+    const result = applyManualEdit(plan, { arrange: { kind: "insert", key: "clip-other", to: 1 } }, library);
+    expect(result.cuts.map((c) => c.start)).toEqual([100, 100, 110, 110]);
+    expect(result.outputDuration).toBe(14);
+    expect(result.captions.map((c) => c.start)).toEqual([0, 2, 4, 6, 9, 12]);
+    expect(result.zoomEvents.map((z) => z.at)).toEqual([0.5, 4.5, 9.5, 12.5]);
+    expect(() => applyManualEdit(plan, { arrange: { kind: "insert", key: "unknown", to: 0 } }, library)).toThrow(/unavailable/);
+  });
+
+  it("moves, splits and deletes shots with borrowed audio at double speed", () => {
+    const first = applyManualEdit(plan, { arrange: { kind: "move", from: 1, to: 0 } });
+    expect(first.cuts.map((c) => c.start)).toEqual([110, 100]);
+    expect(first.captions.map((p) => p.start)).toEqual([1, 3, 5]);
+    const split = applyManualEdit(first, { arrange: { kind: "split", at: 1 } });
+    expect(split.cuts[1]).toMatchObject({ start: 112, audioFrom: 112, speed: 2 });
+    const removed = applyManualEdit(split, { arrange: { kind: "remove", from: 0 } });
+    expect(removed.outputDuration).toBe(6);
+    expect(removed.captions[0]?.start).toBe(0);
+    expect(() => applyManualEdit(plan, { arrange: { kind: "split", at: 4 } })).toThrow();
+  });
+
   it("trims the start and end and moves everything with it", () => {
     const p = applyManualEdit(plan, { trim: { start: 2, end: 6 } });
     expect(p.outputDuration).toBe(4);

@@ -7,6 +7,8 @@ export interface HookEvaluation {
   /** Each dimension normalised to 0..1. */
   scores: Record<Dimension, number>;
   contextIntegrity: number;
+  /** Relevance to the optional project prompt, normalised to 0..1. */
+  promptMatch?: number;
   hookType: HookType;
   hookTypeConfidence: number;
   /** Weighted sum before penalties, 0..1. */
@@ -42,8 +44,10 @@ export function toEvaluation(candidateId: string, res: JevResponse): HookEvaluat
 
   const weighted = (Object.keys(WEIGHTS) as Dimension[]).reduce((s, d) => s + WEIGHTS[d] * scores[d], 0);
   const { final, penalties } = applyPenalties(weighted, scores, contextIntegrity, hookType);
+  const match = res.answers.promptMatch;
   return {
     candidateId,
+    ...(match?.type === "score" ? { promptMatch: normalizeScore(match.score, 5) } : {}),
     scores,
     contextIntegrity,
     hookType,
@@ -109,7 +113,10 @@ export function selectTop(
 ): RankedClip[] {
   const maxOverlap = opts.maxOverlap ?? 0.5;
   const maxSimilarity = opts.maxSimilarity ?? 0.6;
-  const sorted = [...items].sort((a, b) => b.evaluation.final - a.evaluation.final);
+  // Require at least a partial match. Prefer relevance, keeping the usual quality and context checks.
+  const priority = (e: HookEvaluation) => e.promptMatch === undefined ? e.final : 0.75 * e.promptMatch + 0.25 * e.final;
+  const sorted = items.filter(({ evaluation }) => (evaluation.promptMatch ?? 1) >= 0.5)
+    .sort((a, b) => priority(b.evaluation) - priority(a.evaluation));
   const passes = [sorted.filter((i) => i.evaluation.contextIntegrity >= CONTEXT_GATE), sorted.filter((i) => i.evaluation.contextIntegrity < CONTEXT_GATE)];
   const chosen: typeof items = [];
   for (const pool of passes) {
@@ -123,5 +130,5 @@ export function selectTop(
       if (!dup) chosen.push(item);
     }
   }
-  return chosen.sort((a, b) => b.evaluation.final - a.evaluation.final).map((c, i) => ({ ...c, rank: i + 1 }));
+  return chosen.sort((a, b) => priority(b.evaluation) - priority(a.evaluation)).map((c, i) => ({ ...c, rank: i + 1 }));
 }

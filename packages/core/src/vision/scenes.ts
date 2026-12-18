@@ -87,7 +87,7 @@ export interface SceneDescriber {
   describe(frames: { path: string; at: number }[], context: string): Promise<{ description: string; action?: string; tags?: string[] }[]>;
 }
 
-const SYSTEM = [
+export const SCENE_SYSTEM = [
   "You describe video frames for a professional video editor who is cutting highlights and short clips.",
   "For each frame, in order, say in one short sentence who or what is on screen, the setting and the kind of shot (close-up, wide, screen recording, text card…),",
   "then what is happening (the action: a goal, a reaction, a product shown, a jump, a crowd cheering), then up to 6 lowercase tags.",
@@ -143,7 +143,7 @@ const REPLY_JSON_SCHEMA = JSON.stringify({
  * (an allow rule or defaultMode bypassPermissions in ~/.claude/settings.json), and then text in a frame could make
  * it read ~/.ssh or .env into a description that goes on to scenes.json, Jev and the planners.
  */
-export const CLAUDE_VISION_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", REPLY_JSON_SCHEMA, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--system-prompt", SYSTEM];
+export const CLAUDE_VISION_ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", REPLY_JSON_SCHEMA, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--system-prompt", SCENE_SYSTEM];
 
 /** The last `result` message of Claude Code's stream-json output. */
 export function resultMessage(stdout: string): { structured_output?: unknown; result?: string; is_error?: boolean } | undefined {
@@ -264,7 +264,7 @@ export async function buildScenes(o: SceneOptions): Promise<SceneFile> {
     return save(o.dir, file);
   }
   if (!o.describer) {
-    file.note = "Nobody described the scenes yet (Claude Code was not found, or scene descriptions are off). Look at the contact sheets (sheets/*.jpg, 4×4, left to right, top to bottom; each sheet lists its scene numbers) or the frames, and describe the scenes yourself.";
+    file.note = "No vision model was selected or available. Look at the contact sheets (sheets/*.jpg) or individual frames.";
     return save(o.dir, file);
   }
   const d = o.describer;

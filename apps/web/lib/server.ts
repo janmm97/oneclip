@@ -54,9 +54,10 @@ export async function projectView(id: string) {
   // Never send local file paths to the browser; the media routes resolve them by ID.
   // The clips folder is shown by name only: "clips/<folder>", or "<ONECLIP_CLIPS_DIR>/<folder>".
   const { sourcePath: _s, ...safeProject } = project;
+  const settings = project.settings as { clipPrompt?: string };
   const clipsFolder = `${process.env.ONECLIP_CLIPS_DIR ? "<ONECLIP_CLIPS_DIR>" : "clips"}/${basename(clipFolder(app().cfg, project))}`;
   return {
-    project: { ...safeProject, fileName: _s.split(/[\\/]/).pop() ?? "", clipsFolder },
+    project: { ...safeProject, settings, fileName: _s.split(/[\\/]/).pop() ?? "", clipsFolder },
     jobs,
     clips: clips.map((c) => ({ ...c, rating: feedback.find((f) => f.clipId === c.id)?.rating ?? null })),
     renders: renders.map(({ path: _p, thumbPath, qa, ...r }) => ({ ...r, qa: (qa ?? null) as QaReport | null, hasThumb: Boolean(thumbPath) })),

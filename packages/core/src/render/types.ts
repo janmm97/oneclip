@@ -2,6 +2,7 @@ import type { MediaInfo } from "../media/ffmpeg.ts";
 import type { EditPlan } from "../plan/schema.ts";
 
 export interface RenderJob {
+  brollDir?: string;
   /** Absolute path of the authorised local source video. */
   sourcePath: string;
   source: MediaInfo;

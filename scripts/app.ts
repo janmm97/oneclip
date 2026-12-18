@@ -6,32 +6,14 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+// The small module directly, so `pnpm app` doesn't load all of core before opening a window.
+import { findBrowser } from "../packages/core/src/chrome.ts";
+
+export { findBrowser };
 
 const URL_ = process.env.ONECLIP_URL ?? "http://127.0.0.1:3000";
-
-type Env = Record<string, string | undefined>;
-
-/** First Chromium-family browser found: ONECLIP_BROWSER, then Chrome, Edge, Chromium. */
-export function findBrowser(platform: NodeJS.Platform, env: Env, exists: (p: string) => boolean): string | undefined {
-  if (env.ONECLIP_BROWSER) return env.ONECLIP_BROWSER;
-  let candidates: string[];
-  if (platform === "win32") {
-    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean) as string[];
-    const apps = ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe", "Chromium\\Application\\chrome.exe"];
-    candidates = apps.flatMap((a) => roots.map((r) => `${r}\\${a}`));
-  } else if (platform === "darwin") {
-    candidates = ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"].map(
-      (n) => `/Applications/${n}.app/Contents/MacOS/${n}`,
-    );
-  } else {
-    const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
-    const bins = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
-    candidates = bins.flatMap((b) => dirs.map((d) => join(d, b)));
-  }
-  return candidates.find(exists);
-}
 
 /** Flags for a chromeless app window with its own profile. */
 export function appArgs(url: string, profileDir: string): string[] {

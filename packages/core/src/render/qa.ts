@@ -132,7 +132,7 @@ export function cutOffFaces(faces: { x0: number; x1: number; y0: number; y1: num
     .map(() => ({ at, kind: "face_cut_off" as const, severity: "major" as const, detail: "A face is cut by the edge of the frame.", fix: "fit" as const, by: "face check" }));
 }
 
-const REVIEW_SYSTEM = [
+export const REVIEW_SYSTEM = [
   "You are the strictest quality reviewer for short-form video: the last check before a finished clip is shown to the person who made it.",
   "You get frames of the FINAL render in order, each with its time, and a summary of the edit.",
   "Inspect every frame carefully. Report every defect a professional editor would fix, however small. Never give anything a pass to be nice; when unsure, report it as minor.",
@@ -326,7 +326,7 @@ export function fixPlan(
         c.frame = { mode: "fit" };
         changes.add(`Shot ${k + 1}: show the whole shot (${i.kind.replace(/_/g, " ")})`);
       }
-    } else if (i.fix === "move_captions") {
+    } else if (i.fix === "move_captions" && !plan.editing.captionPosition) {
       let k = captions.findIndex((p) => p.start <= i.at && i.at <= p.end);
       if (k < 0) k = captions.reduce((b, p, j) => (b < 0 || Math.abs(p.start - i.at) < Math.abs((captions[b] as typeof p).start - i.at) ? j : b), -1);
       const page = captions[k];

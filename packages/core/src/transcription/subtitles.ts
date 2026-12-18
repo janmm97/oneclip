@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
 import { resolveYtDlp, YOUTUBE_ARGS } from "../media/source.ts";
+import { youtubeCookieArgs } from "../media/youtube-login.ts";
 import { runProcess } from "../proc.ts";
 import type { Word } from "./types.ts";
 
@@ -85,6 +86,7 @@ export async function fetchEnglishSubtitles(cfg: Config, url: string, dir: strin
     const y = await resolveYtDlp(cfg, false);
     const args = [
       ...y.pre,
+      ...youtubeCookieArgs(cfg, url),
       "--skip-download",
       "--no-playlist",
       "--no-color",
