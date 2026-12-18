@@ -5,6 +5,7 @@
  *             [--transcriber auto|faster-whisper|whisper-onnx] [--model small]
  *             [--planner auto|openrouter|claude-code|opencode|template]
  *             [--captions english|original|off]
+ *             [--style auto|classic|streamer|irl|general]
  *             [--content auto|music_video|song|podcast|talk|stream|gameplay|film|vlog|sports|footage]
  *             [--vision agent|off (agent: your Claude Code describes each scene)]
  *             [--ratio 9:16|1:1|4:5|16:9|4:3 (comma-separated for several, e.g. 9:16,16:9)]
@@ -27,6 +28,7 @@ const { values, positionals } = parseArgs({
     renderer: { type: "string", default: "remotion" },
     captions: { type: "string", default: "english" },
     content: { type: "string", default: "auto" },
+    style: { type: "string", default: "auto" },
     vision: { type: "string", default: "agent" },
     ratio: { type: "string", default: "9:16" },
     quality: { type: "string", default: "final" },
@@ -87,6 +89,7 @@ const { projectId } = await createProject(deps, {
     renderer: values.renderer as never,
     captions: values.captions as never,
     content: values.content as never,
+    editStyle: values.style as never,
     vision: values.vision as never,
     ratios: values.ratio.split(",").map((r) => r.trim()) as never,
   },

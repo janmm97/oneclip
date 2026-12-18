@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { frameOf, panesOf } from "../plan/frame.ts";
 import type { EditPlan } from "../plan/schema.ts";
 import { runProcess } from "../proc.ts";
-import { buildAss } from "./ass.ts";
+import { buildAss, hookTitle, shownCaptions } from "./ass.ts";
 import type { RenderJob, VideoRenderer } from "./types.ts";
 
 const f = (n: number) => n.toFixed(3);
@@ -184,7 +184,7 @@ export class FfmpegRenderer implements VideoRenderer {
     const { plan } = job;
     writeFileSync(join(job.workDir, "captions.ass"), buildAss(plan), "utf8");
     const windows = inputWindows(plan);
-    const graph = buildFilterGraph(plan, windows, plan.captions.length ? "captions.ass" : undefined);
+    const graph = buildFilterGraph(plan, windows, shownCaptions(plan).length || hookTitle(plan) ? "captions.ass" : undefined);
     const final = job.quality === "final";
     const args = [
       "-y", "-hide_banner", "-v", "error", "-stats",

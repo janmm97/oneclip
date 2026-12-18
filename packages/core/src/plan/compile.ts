@@ -142,7 +142,7 @@ function speechZones(words: Word[], cuts: Cut[], gap = 0.6, pad = 0.1): Range[] 
   return out;
 }
 
-/** A scene mix longer than this is cut off (a short is seconds; this stops a plan that repeats a long shot 60 times). */
+/** A scene mix longer than this is cut off (a short is seconds; this stops a plan that repeats a long shot 200 times). */
 export const MAX_MIX_SECONDS = 600;
 
 /** Scene-mix segments → cuts: clamped into `limit`, kept in the agent's order (repeats allowed), never word-snapped. */
@@ -155,7 +155,7 @@ function mixCuts(segments: NonNullable<PlanDraft["segments"]>, limit: Range): Cu
     const len = end - start;
     if (len < 0.2) return [];
     const cut: Cut = { start, end };
-    // Up to 60 repeats of a long shot would render for hours: cut the mix off at the cap.
+    // Up to 200 repeats of a long shot would render for hours: cut the mix off at the cap.
     const over = total + len / (sg.speed ?? 1) - MAX_MIX_SECONDS;
     if (over > 0) cut.end = Math.max(start + 0.2, end - over * (sg.speed ?? 1));
     total += (cut.end - start) / (sg.speed ?? 1);
@@ -166,6 +166,7 @@ function mixCuts(segments: NonNullable<PlanDraft["segments"]>, limit: Range): Cu
     if (sg.volume !== undefined && sg.volume !== 1) cut.volume = sg.volume;
     if (sg.cropMode) cut.cropMode = sg.cropMode;
     if (sg.frame) cut.frame = sg.frame;
+    if (sg.close) cut.close = true;
     return [cut];
   });
 }

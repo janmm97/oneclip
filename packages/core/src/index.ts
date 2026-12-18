@@ -14,6 +14,7 @@ export * from "./discovery/signals.ts";
 export * from "./plan/schema.ts";
 export * from "./plan/frame.ts";
 export * from "./plan/compile.ts";
+export * from "./plan/edit-style.ts";
 export * from "./plan/planners.ts";
 export * from "./plan/revise.ts";
 export * from "./plan/manual.ts";

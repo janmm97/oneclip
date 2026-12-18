@@ -6,6 +6,7 @@ import { clipFolder, safeName, type Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
 import { clips, jevCache, projects, renders, transcripts } from "../db/schema.ts";
 import { findCandidates, type ClipCandidate } from "../discovery/segment.ts";
+import type { ContentType } from "../discovery/content-types.ts";
 import { buildProfile, clock, CONTENT_TYPES, contentAdjust, describeProfile, outsideMain, readSourceMeta, withContent } from "../discovery/profile.ts";
 import { analyzeSignals, attachMedia, classifyMedia, findMoments, mixCandidates } from "../discovery/signals.ts";
 import type { HookEvaluator, JevCache } from "../jev/evaluator.ts";
@@ -15,10 +16,11 @@ import { ALLOWED_EXTENSIONS, extractAudio, probe, thumbnail, verifyRender, type 
 import { downloadSource, ensureAudio, ensureVideo, isRemoteSource } from "../media/source.ts";
 import type { JevResponse } from "../one/client.ts";
 import { compilePlan } from "../plan/compile.ts";
+import { punchIn, styleDraft, styleFor } from "../plan/edit-style.ts";
 import { planForRatio } from "../plan/frame.ts";
 import { TemplatePlanner, type EditingPlanner } from "../plan/planners.ts";
 import { applyInstruction, describeChanges, EDIT_EXAMPLES, planToDraft } from "../plan/revise.ts";
-import { EditPlanSchema, RATIOS, ratioSlug, type EditPlan, type Ratio } from "../plan/schema.ts";
+import { EditPlanSchema, RATIOS, ratioSlug, type EditPlan, type PlanDraft, type Ratio } from "../plan/schema.ts";
 import { redact } from "../proc.ts";
 import { fixPlan, reviewRender, type QaReport, type RenderReviewer } from "../render/qa.ts";
 import type { RenderJob, VideoRenderer } from "../render/types.ts";
@@ -303,7 +305,7 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
   await db.delete(clips).where(eq(clips.projectId, project.id));
   for (const [i, r] of ranked.entries()) {
     await updateJob(db, job.id, { progress: 0.86 + (i / ranked.length) * 0.13, message: `Planning clip ${i + 1}/${ranked.length} with ${planner.name}` });
-    const { plan, planError } = await planClip(planner, r.candidate, transcript, r.evaluation, settings, captions.words);
+    const { plan, planError } = await planClip(planner, r.candidate, transcript, r.evaluation, settings, captions.words, profile.type);
     await db.insert(clips).values({
       id: `${project.id}:${r.candidate.id}`,
       projectId: project.id,
@@ -377,31 +379,42 @@ export async function planClip(
   evaluation: HookEvaluation,
   settings: ProjectSettings,
   captionWords: Word[] = transcript.words,
+  content?: ContentType,
 ): Promise<{ plan: EditPlan; planError: string | null }> {
+  const edit = styleFor(settings.editStyle, content);
+  const translated = settings.captions === "english" && !!transcript.language && !transcript.language.startsWith("en");
   const style = {
+    edit,
     template: settings.template === "auto" ? undefined : settings.template,
     captionPreset: settings.captionPreset === "auto" ? undefined : settings.captionPreset,
   };
   const input = { candidate, words: transcript.words, evaluation, style };
+  const finish = (made: PlanDraft, by: string) => {
+    const draft = styleDraft(made, edit, transcript.words, candidate, translated);
+    if (style.template) draft.template = style.template;
+    if (style.captionPreset) draft.captionPreset = style.captionPreset;
+    return punchIn(compilePlan(candidate, transcript.words, draft, by, "final", captionWords), edit, transcript.words);
+  };
   try {
     const draft = await planner.plan(input);
-    if (style.template) draft.template = style.template;
     // Moments are a stretch of sound and picture: cutting the quiet parts would break the beat.
     if (candidate.kind === "moment") Object.assign(draft, { removeSilences: false, keep: [] });
-    if (style.captionPreset) draft.captionPreset = style.captionPreset;
-    return { plan: compilePlan(candidate, transcript.words, draft, planner.name, "final", captionWords), planError: null };
+    return { plan: finish(draft, planner.name), planError: null };
   } catch (e) {
     const fallback = new TemplatePlanner();
     const draft = await fallback.plan(input);
     const why = planner instanceof TemplatePlanner ? null : redact((e as Error).message).slice(0, 400);
-    return { plan: compilePlan(candidate, transcript.words, draft, fallback.name, "final", captionWords), planError: why };
+    return { plan: finish(draft, fallback.name), planError: why };
   }
 }
 
 // ---------- render ----------
 
-/** Streams and gameplay often carry a webcam overlay; other videos aren't searched for one. */
-const hasFacecam = (info: unknown) => ["stream", "gameplay"].includes((info as { content?: { type?: string } } | null)?.content?.type ?? "");
+/** Streams and gameplay often carry a webcam overlay; other videos aren't searched for one, unless the user asked for the streamer edit. */
+const hasFacecam = (info: unknown, { editStyle }: ProjectSettings) => {
+  if (editStyle === "irl" || editStyle === "general") return false;
+  return editStyle === "streamer" || ["stream", "gameplay"].includes((info as { content?: { type?: string } } | null)?.content?.type ?? "");
+};
 
 export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
   const { db, cfg } = deps;
@@ -421,7 +434,7 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
   const vision = { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: project.sourceInfo as MediaInfo | null, workDir, modelsDir: join(cfg.dataDir, "models") };
   // Each shot framed on its own: follow the subject, split two people, or put a streamer's facecam over the game.
   await updateJob(db, job.id, { stage: "render", progress: 0, message: "Reframing shots" });
-  const reframed = await smartReframe(fitted, { ...vision, facecam: hasFacecam(project.sourceInfo), onStep: (message) => void updateJob(db, job.id, { message }) });
+  const reframed = await smartReframe(fitted, { ...vision, facecam: hasFacecam(project.sourceInfo, settings), onStep: (message) => void updateJob(db, job.id, { message }) });
   // Captions go where no face is, per page, for this frame shape.
   await updateJob(db, job.id, { stage: "render", progress: 0, message: "Placing captions clear of faces" });
   const plan = await faceSafeCaptions(reframed.plan, vision, reframed.faces);
@@ -571,7 +584,7 @@ export async function runEdit(deps: PipelineDeps, job: Job): Promise<void> {
     await step("Finding the shots");
     const workDir = join(projectDir(cfg, project.id), "work", `edit-${clip.rank}`);
     mkdirSync(workDir, { recursive: true });
-    plan = (await smartReframe(plan, { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: info, workDir, modelsDir: join(cfg.dataDir, "models"), facecam: hasFacecam(info), onStep: (m) => void step(m) })).plan;
+    plan = (await smartReframe(plan, { ffmpeg: cfg.ffmpeg, sourcePath: project.sourcePath, source: info, workDir, modelsDir: join(cfg.dataDir, "models"), facecam: hasFacecam(info, settings), onStep: (m) => void step(m) })).plan;
   }
 
   const saved = (() => {

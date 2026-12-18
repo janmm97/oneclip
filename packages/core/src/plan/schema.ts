@@ -8,7 +8,7 @@ import { z } from "zod";
 
 export const LAYOUTS = ["crop-center", "blur-background"] as const;
 export const CROP_MODES = ["center", "left-third", "right-third"] as const;
-export const CAPTION_PRESETS = ["bold-pop", "clean", "karaoke"] as const;
+export const CAPTION_PRESETS = ["bold-pop", "clean", "karaoke", "streamer", "keywords", "none"] as const;
 export const TRANSITION_PRESETS = ["none", "fade", "punch-in"] as const;
 export const TEMPLATES = ["podcast-short", "educational-short", "storytelling-short"] as const;
 
@@ -49,6 +49,8 @@ const MixFields = {
   cropMode: z.enum(CROP_MODES).optional(),
   /** Framing for this shot; overrides layout and cropMode. Set by smart reframe or an agent. */
   frame: FrameSchema.optional(),
+  /** Go in on the subject for this shot (a punch-in). Automatic framing decides how far; a `frame` wins over it. */
+  close: z.boolean().optional(),
 };
 const Segment = z
   .object({ start: z.number().nonnegative(), end: z.number().nonnegative(), ...MixFields })
@@ -85,7 +87,7 @@ export const PlanDraftSchema = z.object({
    * Scene mixing (optional). Shots played in this order, which may jump back and
    * forth or repeat. When set, it replaces `keep`/`removeSilences`.
    */
-  segments: z.array(Segment).max(60).optional(),
+  segments: z.array(Segment).max(200).optional(),
   /** An audio bed from another part of the source (music, crowd, ambience) under the whole clip. */
   bed: Bed.optional(),
 });

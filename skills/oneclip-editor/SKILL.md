@@ -84,12 +84,23 @@ Segment fields (per shot):
 | `volume` | 0 to 2, this shot's sound only. |
 | `cropMode` | `center`, `left-third` or `right-third`: where to frame this shot when the ratio is narrower than the source. |
 | `frame` | Exact framing; overrides `layout` and `cropMode`. `{ "mode": "crop", "x": 0.3 }` follows a subject (`x`/`y` 0–1 place the crop window, like CSS object-position). `{ "mode": "fit" }` shows the whole wide shot over a blurred copy. `{ "mode": "split", "x": 0.2, "x2": 0.8, "zoom": 1.6 }` stacks two subjects: the speaker on top (`x`/`y`), the reaction below (`x2`/`y2`), `zoom` 1–8. Add `seam` (0.2–0.8, the top pane's share of the height) and `zoom2` (the bottom pane's own zoom) for a streamer layout: `{ "mode": "split", "seam": 0.36, "zoom": 4.4, "x": 0, "y": 1, "zoom2": 1, "x2": 0.5 }` puts a bottom-left facecam on top and the game below. |
+| `close` | `true` goes in on the biggest face of this shot (or the middle of the picture), or makes the facecam pane taller. Split a shot in two and set it on the second half for a hard punch-in. `frame` overrides it. |
 
 With `layout: crop-center`, OneClip frames every shot by itself when you leave `frame` out. It splits cuts at shot changes, then follows the faces, fits wide shots, or splits the screen when two people are too far apart for one crop. In streams and gameplay with a facecam it puts the cam on top and the game below. Set `frame` only to override that, e.g. to force a reaction split.
 
 `bed` (optional) plays one stretch of the source's sound (music, crowd, ambience) under the whole clip: `start`, optional `end`, `volume` 0–1, and `duck` 0–1 (how low it drops while someone speaks; 0.3 is a good default, 1 = no ducking).
 
-Clip-wide fields (all optional): `title` (≤ 80 chars), `captionPreset` (`bold-pop`, `clean`, `karaoke`), `transitionPreset` (`none`, `fade`, `punch-in`), `layout` (`crop-center`, `blur-background`; use blur for wide shots you don't want to crop), `cropMode`, `zoomIntensity` (0–0.3), `zoomAt` (source times for a punch-in), `emphasis` (words to highlight in captions), `template` (`podcast-short`, `educational-short`, `storytelling-short`), `reasoning` (≤ 600 chars: why this cut).
+Clip-wide fields (all optional): `title` (≤ 80 chars), `captionPreset` (`bold-pop`, `clean`, `karaoke`: every word, lit up as it is spoken; `streamer`: 1–3 white words at a time, on the seam of a split frame, after a two-line title; `keywords`: only the `emphasis` words, big, amounts in green, at most one pop every 2 s; `none`), `transitionPreset` (`none`, `fade`, `punch-in`), `layout` (`crop-center`, `blur-background`; use blur for wide shots you don't want to crop), `cropMode`, `zoomIntensity` (0–0.3), `zoomAt` (source times for a punch-in), `emphasis` (words to highlight in captions), `template` (`podcast-short`, `educational-short`, `storytelling-short`), `reasoning` (≤ 600 chars: why this cut).
+
+With `streamer`, keep `title` to 48 characters and don't repeat the first words spoken, or it is left out. With `keywords`, nothing shows unless you list `emphasis` words.
+
+**Edit styles.** OneClip's own clips follow a style (`pnpm clip --style`); a plan you write is rendered as written, so set the rhythm yourself with `close`. Change framing on a new sentence or a key word, never mid-word.
+
+| Style | Captions | Rhythm |
+|---|---|---|
+| Streamer | `streamer` | facecam layout, `close` on and off about every 3 s |
+| IRL | `none` | takes of 8 s or more, pauses kept, the last shot `close` on the reaction |
+| Fast | `keywords`, one key word or amount about every 5 s | `close` on and off every 1–2 s |
 
 Captions follow the sound you actually hear: borrowed audio brings its words, and muted shots have none.
 
@@ -132,7 +143,7 @@ In the web app, a user can type a change for one clip ("split shot 2", "karaoke 
 
 ## Captions and motion graphics: use the motion skills
 
-OneClip installs a set of motion-graphics agent skills next to this one (`.claude/skills/`, `.agents/skills/`; list in `skills/motion-skills.json`). If they're missing, run `pnpm skills`. Use them whenever the user wants captions or graphics that look different from the three presets, or new animation:
+OneClip installs a set of motion-graphics agent skills next to this one (`.claude/skills/`, `.agents/skills/`; list in `skills/motion-skills.json`). If they're missing, run `pnpm skills`. Use them whenever the user wants captions or graphics that look different from the presets, or new animation:
 
 - **Caption placement and style**: positions and sizes are in `CAPTION_STYLES` (`packages/core/src/render/ass.ts`, `y` is where the centre of the caption sits on the frame height, 0 = top, 1 = bottom; a page's own `y` wins and is set by face-safe placement in `packages/core/src/vision/faces.ts`), drawn by `Captions` in `packages/remotion/src/compositions/Clip.tsx`. Change them with the Remotion skills (`remotion-skills`, `claude-remotion-skill`). Keep captions out of the platform UI (roughly the top 10 % and bottom 20 % of a 9:16 frame), away from faces and on-screen text you can see in the frames, and make them readable on every ratio.
 - **Timing, easing and taste**: the LottieFiles and iart-ai motion-design skills, `claude-motion` (it reviews its own frames).
