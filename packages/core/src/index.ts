@@ -18,6 +18,7 @@ export * from "./plan/compile.ts";
 export * from "./plan/edit-style.ts";
 export * from "./plan/planners.ts";
 export * from "./plan/models.ts";
+export * from "./plan/cli-models.ts";
 export * from "./plan/revise.ts";
 export * from "./plan/manual.ts";
 export * from "./media/ffmpeg.ts";

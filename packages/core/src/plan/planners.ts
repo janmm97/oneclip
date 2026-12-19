@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { isModel, ModelClient } from "./models.ts";
-import type { ProjectSettings } from "../pipeline/settings.ts";
+import { cliSelection, type ProjectSettings } from "../pipeline/settings.ts";
 import type { ClipCandidate } from "../discovery/segment.ts";
 import type { HookEvaluation } from "../jev/rank.ts";
 import { DEFAULT_OPENROUTER_MODELS } from "../config.ts";
 import { OneClient } from "../one/client.ts";
-import { redact, runProcess } from "../proc.ts";
+import { redact, resolveCommand, runProcess } from "../proc.ts";
 import type { Word } from "../transcription/types.ts";
 import type { EditStyle } from "./edit-style.ts";
 import { CAPTION_PRESETS, CROP_MODES, FRAME_MODES, LAYOUTS, PlanDraftSchema, TEMPLATES, TRANSITION_PRESETS, type PlanDraft } from "./schema.ts";
@@ -189,7 +189,7 @@ export class OpenRouterPlanner implements EditingPlanner {
 
 /** Claude Code in print mode: no tools, no MCP servers, no session saved, JSON-schema output. */
 export class ClaudeCodePlanner implements EditingPlanner {
-  readonly name = "Claude Code";
+  get name() { return this.opts.model ? "Claude Code · " + this.opts.model : "Claude Code"; }
   constructor(
     private readonly bin: string,
     private readonly opts: { model?: string; timeoutMs?: number } = {},
@@ -236,7 +236,7 @@ export class ClaudeCodePlanner implements EditingPlanner {
 
 /** OpenCode (`opencode run`). Prompt on stdin; the reply's first JSON object is the draft. */
 export class OpenCodePlanner implements EditingPlanner {
-  readonly name = "OpenCode";
+  get name() { return this.opts.model ? ("OpenCode · " + this.opts.model).slice(0, 60) : "OpenCode"; }
   constructor(
     private readonly bin: string,
     private readonly opts: { model?: string; timeoutMs?: number } = {},
@@ -273,7 +273,7 @@ export class OpenCodePlanner implements EditingPlanner {
  * no network for commands), the user's config, rules and project docs ignored, nothing saved, empty folder.
  */
 export class CodexPlanner implements EditingPlanner {
-  readonly name = "Codex";
+  get name() { return this.opts.model ? ("Codex · " + this.opts.model).slice(0, 60) : "Codex"; }
   constructor(
     private readonly bin: string,
     private readonly opts: { model?: string; timeoutMs?: number } = {},
@@ -345,14 +345,36 @@ export interface PlannerCfg {
   openrouterKey?: string;
 }
 
+function cliAgents(cfg: PlannerCfg, selection?: ReturnType<typeof cliSelection>) {
+  return {
+    "claude-code": new ClaudeCodePlanner(cfg.claudeBin, { model: selection?.id === "claude-code" ? selection.model : undefined }),
+    codex: new CodexPlanner(cfg.codexBin, { model: selection?.id === "codex" ? selection.model : undefined }),
+    opencode: new OpenCodePlanner(cfg.opencodeBin, { model: selection?.id === "opencode" ? selection.model : undefined }),
+  };
+}
+
 /** Every AI planner, local coding agents first (a chat edit is the user's own agent's job). */
 function agents(cfg: PlannerCfg, one: OneClient): Record<AgentId, EditingPlanner> {
-  return {
-    "claude-code": new ClaudeCodePlanner(cfg.claudeBin),
-    codex: new CodexPlanner(cfg.codexBin),
-    opencode: new OpenCodePlanner(cfg.opencodeBin),
-    openrouter: new OpenRouterPlanner(one, cfg.openrouterModels),
-  };
+  return { ...cliAgents(cfg), openrouter: new OpenRouterPlanner(one, cfg.openrouterModels) };
+}
+
+/** Only run the supported planners' version checks. Never send paths, stderr or raw CLI output to the picker. */
+export async function discoverCliAgents(cfg: PlannerCfg) {
+  const agents = await Promise.all(Object.entries(cliAgents(cfg)).map(async ([id, planner]) => {
+    const { ok, detail } = await planner.available();
+    const version = ok ? detail.match(/\bv?(\d{1,6}\.\d{1,6}\.\d{1,6})\b/)?.[1] : undefined;
+    return { id, name: planner.name, ok, version };
+  }));
+  // These commands are informational only. Some launchers offer to install software when run.
+  const other = [];
+  for (const [cmd, name] of Object.entries({
+    gemini: "Gemini CLI", copilot: "GitHub Copilot", "cursor-agent": "Cursor Agent", aider: "Aider",
+    "kiro-cli": "Kiro CLI", droid: "Droid", goose: "Goose", qwen: "Qwen Code",
+  })) {
+    const resolved = resolveCommand(cmd);
+    if (resolved) other.push(/[\\/]copilot-shim[\\/]/i.test(resolved.cmd) ? "Copilot (VS Code launcher)" : name);
+  }
+  return { agents, other };
 }
 
 /** Which agents work on this machine, for the UI and the doctor. Checked in parallel. */
@@ -363,10 +385,12 @@ export async function detectAgents(cfg: PlannerCfg, one: OneClient = new OneClie
 
 /** The chosen planner, or for "auto" OpenRouter via One, then a local agent, then the template. */
 export async function pickPlanner(choice: PlannerChoice, cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey })): Promise<EditingPlanner> {
-  const a = agents(cfg, one);
   if (choice === "template") return new TemplatePlanner();
   if (isModel(choice)) return new ModelPlanner(new ModelClient(choice, one));
-  if (choice !== "auto") return a[choice as AgentId];
+  const cli = cliSelection(choice);
+  if (cli) return cliAgents(cfg, cli)[cli.id];
+  const a = agents(cfg, one);
+  if (choice === "openrouter") return a.openrouter;
   for (const p of [a.openrouter, a["claude-code"], a.codex, a.opencode]) if ((await p.available()).ok) return p;
   return new TemplatePlanner();
 }
@@ -378,9 +402,10 @@ export async function pickPlanner(choice: PlannerChoice, cfg: PlannerCfg, one: O
  */
 export async function editPlanners(choice: PlannerChoice, cfg: PlannerCfg, one: OneClient = new OneClient({ openrouterKey: cfg.openrouterKey })): Promise<EditingPlanner[]> {
   if (choice === "template") return []; // the user turned AI off
-  const a = agents(cfg, one);
-  if (isModel(choice)) return [new ModelPlanner(new ModelClient(choice, one))];
-  const ids: AgentId[] = choice === "auto" ? ["claude-code", "codex", "opencode", "openrouter"] : [choice as AgentId];
-  const ok = await Promise.all(ids.map(async (id) => ((await a[id].available()).ok ? a[id] : null)));
+  if (choice !== "auto") {
+    const planner = await pickPlanner(choice, cfg, one);
+    return isModel(choice) || (await planner.available()).ok ? [planner] : [];
+  }
+  const ok = await Promise.all(Object.values(agents(cfg, one)).map(async (p) => ((await p.available()).ok ? p : null)));
   return ok.filter((p): p is EditingPlanner => p !== null);
 }

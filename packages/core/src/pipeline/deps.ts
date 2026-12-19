@@ -11,6 +11,7 @@ import type { VideoRenderer } from "../render/types.ts";
 import { pickTranscriber } from "../transcription/providers.ts";
 import { ClaudeCodeVisionDescriber, pickDescriber } from "../vision/scenes.ts";
 import type { PipelineDeps } from "./pipeline.ts";
+import { cliSelection } from "./settings.ts";
 
 /** Real dependencies. Pass extra renderers (Remotion lives in its own package). */
 export function createDeps(db: Db, cfg: Config, extra: { remotion?: VideoRenderer; one?: OneClient } = {}): PipelineDeps {
@@ -27,13 +28,15 @@ export function createDeps(db: Db, cfg: Config, extra: { remotion?: VideoRendere
     describer: async (s) => {
       if (s.vision === "off") return;
       if (isModel(s.planner)) return modelVision(new ModelClient(s.planner, one));
-      if (s.planner === "auto" || s.planner === "claude-code") return pickDescriber(s.vision, { claudeBin: cfg.claudeBin });
+      const cli = cliSelection(s.planner);
+      if (s.planner === "auto" || cli?.id === "claude-code") return pickDescriber(s.vision, { claudeBin: cfg.claudeBin, model: cli?.model });
     },
     reviewer: async (s) => {
       if (s.qa === "off" || s.vision === "off") return;
       if (isModel(s.planner)) return modelVision(new ModelClient(s.planner, one));
-      if ((s.planner === "auto" || s.planner === "claude-code") && await new ClaudeCodeVisionDescriber(cfg.claudeBin).available())
-        return new ClaudeCodeRenderReviewer(cfg.claudeBin);
+      const cli = cliSelection(s.planner);
+      if ((s.planner === "auto" || cli?.id === "claude-code") && await new ClaudeCodeVisionDescriber(cfg.claudeBin).available())
+        return new ClaudeCodeRenderReviewer(cfg.claudeBin, { model: cli?.model });
     },
     renderers: { ffmpeg: new FfmpegRenderer(cfg.ffmpeg), remotion: extra.remotion },
   };

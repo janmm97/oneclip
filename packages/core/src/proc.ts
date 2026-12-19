@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 
@@ -9,7 +9,7 @@ function extraDirs(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] 
   if (platform === "win32") {
     const appData = env.APPDATA || join(home, "AppData", "Roaming");
     const local = env.LOCALAPPDATA || join(home, "AppData", "Local");
-    return [join(home, ".local", "bin"), join(appData, "npm"), join(local, "pnpm"), join(home, "scoop", "shims"), join(home, ".bun", "bin"), join(home, ".opencode", "bin")];
+    return [join(home, ".local", "bin"), join(appData, "npm"), join(local, "pnpm"), join(home, "scoop", "shims"), join(home, ".bun", "bin"), join(home, ".opencode", "bin"), join(local, "Programs", "OpenAI", "Codex", "bin")];
   }
   return [join(home, ".local", "bin"), join(home, ".npm-global", "bin"), join(home, ".bun", "bin"), join(home, ".opencode", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
 }
@@ -22,7 +22,8 @@ export function shimTarget(shim: string, text: string): string | undefined {
   return m ? join(dirname(shim), ...m[1]!.split("\\")) : undefined;
 }
 
-const resolved = new Map<string, { cmd: string; pre: string[] }>(); // hits only: a CLI installed later is found without a restart
+type Command = { cmd: string; pre: string[] };
+const resolved = new Map<string, { source: string; command: Command }>();
 
 /**
  * Finds a program the way a shell would (PATH × PATHEXT, plus the usual install folders), so
@@ -30,30 +31,37 @@ const resolved = new Map<string, { cmd: string; pre: string[] }>(); // hits only
  * shell (CVE-2024-27980), and a shell would parse transcript text, so an npm shim runs as
  * `node <its target .js>`. Returns null when the program isn't installed.
  */
-export function resolveCommand(cmd: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): { cmd: string; pre: string[] } | null {
+export function resolveCommand(cmd: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Command | null {
   const key = `${platform}|${cmd}|${env.PATH ?? env.Path ?? ""}`;
   const hit = resolved.get(key);
-  if (hit) return hit;
+  // An install or removal should be visible on refresh, including a removed npm shim or target.
+  if (hit && existsSync(hit.source) && existsSync(hit.command.pre[0] ?? hit.command.cmd)) return hit.command;
   const win = platform === "win32";
   const exts = win ? ["", ...(env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => /^\.(com|exe|bat|cmd)$/i.test(e))] : [""];
   const hasDir = isAbsolute(cmd) || /[\\/]/.test(cmd);
   const dirs = hasDir ? [""] : [...(env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean), ...extraDirs(env, platform)];
-  let found: { cmd: string; pre: string[] } | null = null;
-  outer: for (const d of dirs) {
+  for (const d of dirs) {
     for (const e of exts) {
       const p = d ? join(d, cmd + e) : cmd + e;
       if (win && e === "" && !/\.(com|exe|bat|cmd)$/i.test(p)) continue; // a bare file is a POSIX shell script on Windows
       if (!existsSync(p)) continue;
-      if (win && /\.(cmd|bat)$/i.test(p)) {
-        const js = shimTarget(p, readFileSync(p, "utf8"));
-        if (!js || !existsSync(js)) continue;
-        found = /\.exe$/i.test(js) ? { cmd: js, pre: [] } : { cmd: process.execPath, pre: [js] }; // a native exe (newer Claude Code) runs as it is
-      } else found = { cmd: p, pre: [] };
-      break outer;
+      let command: Command = { cmd: p, pre: [] };
+      try {
+        if (!statSync(p).isFile()) continue;
+        if (!win) accessSync(p, constants.X_OK);
+        if (win && /\.(cmd|bat)$/i.test(p)) {
+          const js = shimTarget(p, readFileSync(p, "utf8"));
+          if (!js || !statSync(js).isFile()) continue;
+          command = /\.exe$/i.test(js) ? { cmd: js, pre: [] } : { cmd: process.execPath, pre: [js] };
+        }
+      } catch {
+        continue; // Broken or inaccessible entry. Keep searching PATH.
+      }
+      resolved.set(key, { source: p, command });
+      return command;
     }
   }
-  if (found) resolved.set(key, found);
-  return found;
+  return null;
 }
 
 export interface ProcResult {

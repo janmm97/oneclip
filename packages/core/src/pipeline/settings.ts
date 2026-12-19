@@ -9,8 +9,22 @@ export const CAPTION_MODES = ["english", "original", "off"] as const;
 export const CLIP_PROMPT_LIMIT = 1000;
 export const TWITCH_CAPTURE_MINUTES = [5, 10, 15, 30] as const;
 
+export const CODEX_MODEL = /^gpt-\d+(?:\.\d+)*-(?:astra|sol)$/;
+export const OPENCODE_MODEL = /^[\w][\w.-]*\/[\w][\w.+:@-]*(?:\/[\w][\w.+:@-]*)*(?:#[\w.-]+)?$/;
+export const CLAUDE_MODELS = ["fable", "opus", "sonnet"] as const;
+
+/** Split only CLI selections. Server models and OpenCode IDs may themselves contain colons. */
+export function cliSelection(choice: string) {
+  const id = choice.split(":", 1)[0];
+  if (id === "claude-code" || id === "codex" || id === "opencode")
+    return { id, model: choice.slice(id.length + 1) || undefined } as const;
+}
+
 export const PlannerSchema = z.union([
   z.enum(["auto", "openrouter", "claude-code", "codex", "opencode", "template", "astra", "muse"]),
+  z.templateLiteral(["claude-code:", z.enum(CLAUDE_MODELS)]),
+  z.templateLiteral(["codex:", z.string()]).refine((s) => s.length <= 70 && CODEX_MODEL.test(s.slice("codex:".length))),
+  z.templateLiteral(["opencode:", z.string()]).refine((s) => s.length <= 169 && OPENCODE_MODEL.test(s.slice("opencode:".length))),
   z.templateLiteral([z.enum(["ollama:", "lmstudio:", "compatible:"]), z.string().min(1).max(160)]).refine((id) => !/[\r\n]/.test(id) && !id.endsWith(":") && id.length <= 171),
 ]);
 
