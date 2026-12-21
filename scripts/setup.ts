@@ -9,9 +9,13 @@
  */
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { config, ensureDirs, findRoot, OneClient, OneError, OnnxWhisperProvider, pickTranscriber, resolveYtDlp, runProcess, updateYtDlp, type ModelSize } from "@oneclip/core";
+import { config, ensureDirs, findRoot, OneClient, OneError, OnnxWhisperProvider, pickTranscriber, resolveYtDlp, runProcess, updateYtDlp, ProjectSettingsSchema, MODEL_SIZES, type ModelSize } from "@oneclip/core";
 
-const { values } = parseArgs({ options: { "skip-python": { type: "boolean", default: false }, model: { type: "string", default: "base" } } });
+const { values } = parseArgs({ options: { "skip-python": { type: "boolean", default: false }, model: { type: "string", default: ProjectSettingsSchema.parse({}).model } } });
+if (!MODEL_SIZES.some((size) => size === values.model)) {
+  console.error("Choose a model with --model " + MODEL_SIZES.join("|"));
+  process.exit(2);
+}
 const cfg = config();
 ensureDirs(cfg);
 const step = (s: string) => console.log(`\n▸ ${s}`);
@@ -67,7 +71,7 @@ if (!values["skip-python"]) {
     const req = join(findRoot(), "python", "requirements.txt");
     const r = await runProcess(py, ["-m", "pip", "install", "--user", "-r", req], { timeoutMs: 15 * 60_000 });
     if (r.code !== 0) console.log(`  pip install failed (OneClip still works with ONNX Whisper):\n  ${r.stderr.trim().split(/\r?\n/).slice(-3).join("\n  ")}`);
-    else if (py !== cfg.python) console.log(`  Installed. Add ONECLIP_PYTHON=${py} to .env so OneClip uses it.`);
+    else if (py !== cfg.python) console.log(`  Installed. Set ONECLIP_PYTHON=${py} in your shell so OneClip uses it.`);
     else console.log("  Installed.");
   }
 }
@@ -94,5 +98,5 @@ if (t instanceof OnnxWhisperProvider) {
 step("Agent skills (oneclip-editor and the motion-graphics skills)");
 await runProcess(process.execPath, [join(findRoot(), "scripts", "install-skills.mjs")], { timeoutMs: 600_000, onStdout: (s) => void process.stdout.write(s) }).catch((e) => console.log(`  ${(e as Error).message}`));
 
-console.log(oneOk ? "\nSetup done. Run pnpm doctor, then pnpm dev." : "\nFix the One step above, then run pnpm run setup again.");
+console.log(oneOk ? "\nSetup done. Run pnpm run doctor, then pnpm dev." : "\nFix the One step above, then run pnpm run setup again.");
 process.exit(oneOk ? 0 : 1);

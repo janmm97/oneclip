@@ -10,7 +10,9 @@ onlyBuiltDependencies:
   - "@remotion/compositor-linux-x64-gnu"
   - "@remotion/compositor-darwin-arm64"
 
-# Patched versions of transitive deps of @remotion/renderer (pnpm audit).
+# Patched transitive dependencies for rendering and ZIP exports.
 overrides:
   cross-spawn: ^7.1.1
   ws: ^8.23.0
+  "@remotion/studio>semver": 7.8.6
+  "readdir-glob>minimatch": 11.0.10

@@ -39,7 +39,8 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
   const [shots, setShots] = useState<SourceShot[]>();
   const player = useRef<PlayerRef>(null);
   const clip = clips.find((c) => c.id === selected) ?? clips[0];
-  const ratios = ProjectSettingsSchema.safeParse(view.project.settings).data?.ratios ?? ["9:16"];
+  const settings = useMemo(() => ProjectSettingsSchema.parse(view.project.settings), [view.project.settings]);
+  const ratios = settings.ratios;
   const [ratio, setRatio] = useState<Ratio>(ratios[0]);
   const source = view.project.sourceInfo as { width?: number; height?: number } | null;
   const url = "/api/projects/" + projectId;
@@ -66,7 +67,7 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
   const rendering = live.find((j) => j.kind === "render" && j.clipId === clip.id);
   const locked = !!busy || editing;
   const last = view.renders.find((r) => r.clipId === clip.id);
-  const blocks = plan ? markers(plan) : [];
+  const blocks = useMemo(() => plan ? markers(plan) : [], [plan]);
   const shot = Math.max(0, blocks.findLastIndex((b) => b.start <= at + 0.001));
 
   useEffect(() => {
@@ -224,7 +225,7 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
             ))}
           </div>
           <div className={cn("min-h-0 flex-1", panel !== "Assistant" && "hidden")}>
-            <EditChat planner={ProjectSettingsSchema.parse(view.project.settings).planner} key={clip.id} projectId={projectId} clipId={clip.id} jobs={view.jobs} refresh={refresh} submit={submit} dirty={dirty} disabled={locked || !plan} />
+            <EditChat planner={settings.planner} key={clip.id} projectId={projectId} clipId={clip.id} jobs={view.jobs} refresh={refresh} submit={submit} dirty={dirty} disabled={locked || !plan} />
           </div>
           {panel !== "Assistant" && controls && <fieldset key={clip.id} disabled={locked} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
             {panel === "Captions" ? <CaptionEditor {...controls} /> : <FrameEditor {...controls} />}
@@ -238,7 +239,7 @@ export function Results({ projectId, view, clips, refresh }: { projectId: string
       <section className="flex flex-wrap items-start gap-2 px-2 pt-1">
         <details className="group min-w-0 flex-1 text-sm">
           <summary className="flex min-h-9 cursor-pointer flex-wrap items-center gap-2 text-muted hover:text-fg">
-            Why this clip?
+            {clip.evaluation.model === "demo" ? "Example scores" : "Why this clip?"}
             <Badge tone="tally">{hookName(clip.evaluation.hookType)}</Badge>
             {clip.evaluation.promptMatch !== undefined ? <Badge>{Math.round(clip.evaluation.promptMatch * 100)}% prompt match</Badge> : null}
             {clip.evaluation.penalties.map((p) => (

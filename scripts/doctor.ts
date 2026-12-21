@@ -1,5 +1,5 @@
 /**
- * pnpm doctor [--test-jev]
+ * pnpm run doctor [--test-jev]
  * Checks every dependency for real and prints how to fix what's missing.
  * --test-jev sends one small Jev request (a few hundred TypeSafe tokens).
  */

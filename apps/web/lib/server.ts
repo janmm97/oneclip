@@ -49,8 +49,11 @@ export async function projectView(id: string) {
     db.select().from(schema.jobs).where(eq(schema.jobs.projectId, id)).orderBy(asc(schema.jobs.createdAt)).all(),
     db.select().from(schema.clips).where(eq(schema.clips.projectId, id)).orderBy(asc(schema.clips.rank)).all(),
     db.select().from(schema.renders).where(eq(schema.renders.projectId, id)).orderBy(desc(schema.renders.createdAt)).all(),
-    db.select().from(schema.feedback).where(eq(schema.feedback.projectId, id)).orderBy(desc(schema.feedback.createdAt)).all(),
+    db.select({ clipId: schema.feedback.clipId, rating: schema.feedback.rating }).from(schema.feedback).where(eq(schema.feedback.projectId, id)).orderBy(desc(schema.feedback.createdAt)).all(),
   ]);
+  const ratings = new Map<string, string>();
+  // Feedback is newest first. Keep the latest rating for each clip.
+  for (const { clipId, rating } of feedback) if (!ratings.has(clipId)) ratings.set(clipId, rating);
   // Never send local file paths to the browser; the media routes resolve them by ID.
   // The clips folder is shown by name only: "clips/<folder>", or "<ONECLIP_CLIPS_DIR>/<folder>".
   const { sourcePath: _s, ...safeProject } = project;
@@ -59,7 +62,7 @@ export async function projectView(id: string) {
   return {
     project: { ...safeProject, settings, fileName: _s.split(/[\\/]/).pop() ?? "", clipsFolder },
     jobs,
-    clips: clips.map((c) => ({ ...c, rating: feedback.find((f) => f.clipId === c.id)?.rating ?? null })),
+    clips: clips.map((c) => ({ ...c, rating: ratings.get(c.id) ?? null })),
     renders: renders.map(({ path: _p, thumbPath, qa, ...r }) => ({ ...r, qa: (qa ?? null) as QaReport | null, hasThumb: Boolean(thumbPath) })),
   };
 }

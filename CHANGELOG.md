@@ -5,12 +5,18 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Changed
+- New web projects use the built-in editor by default. Jev still ranks clips. Choose a CLI agent for AI edits and opt in to frame sharing when using Claude Code. Existing projects keep their settings.
+- Project pages skip overlapping polls and use indexed queries for jobs and feedback.
+- Use Node.js 22.16 or later in the 22.x series, or 24 and above, for SQLite support.
 - Choose an agent and model from dropdowns in New project and Assistant. Claude Code offers Fable, Opus and Sonnet. Codex lists visible Astra and Sol versions. OpenCode lists models from its CLI. The project saves the selected model for planning and chat edits.
 - The project editor now puts the media library, preview, timeline and assistant in one workspace. Reorder shots, correct captions, add B-roll and undo or redo edits before saving.
 - Choose an editing agent when creating a project or chatting in the editor. Local and custom model servers can also rank clips and analyze frames.
 - Scene descriptions now come from the agent you run OneClip with. The "Scene vision" choice is gone from the web form: Claude Code (found as `CLAUDE_BIN`) looks at one frame per shot, 8 at a time, in print mode with no tools at all (the frames go in as images on stdin), with no MCP servers and no saved session. This sends one still frame per shot to Anthropic through your Claude Code and uses your Claude plan (about 1 call per 8 shots); `--vision off` keeps frames local. The LM Studio and OpenRouter vision options and their `ONECLIP_VISION_*` settings are removed. `pnpm clip --vision agent|off`; projects saved with `auto`, `local` or `openrouter` read as `agent`. Without Claude Code, the frames and contact sheets wait for your agent as before.
 
 ### Fixed
+- Clip ratings now accept the project and candidate IDs produced by the analysis pipeline.
+- Setup prepares the same Whisper model that new projects use and validates model names before installing anything.
+- Updated transitive dependencies for ZIP exports and Remotion to address npm advisories.
 - The editing agent picker lists only installed, supported CLI agents and shows their versions. Refresh checks the installed agents and the selected CLI’s models. A saved agent that disappears is marked unavailable.
 - YouTube links failed with "Sign in to confirm you're not a bot" on some internet connections. OneClip now lets yt-dlp fall back to YouTube's embedded player, which isn't bot-checked, and keeps yt-dlp current: `pnpm run setup` updates it, and a failed download updates it (at most once an hour) and tries again. One refused English caption track no longer stops the others. If YouTube still refuses, the message says so in plain words and suggests dropping the file in.
 - Captions burned in by the FFmpeg renderer were about 30% smaller than in the preview and the Remotion renderer. Both now draw the same size.
@@ -19,6 +25,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - A scream could lock the built-in Whisper (`whisper-onnx`) into one endless "Nooooo" that swallowed up to 30 seconds of speech, so the clip had no captions there. OneClip now transcribes that stretch again in two halves.
 
 ### Added
+- Run `pnpm demo` to try a generated six-shot project with editable captions and example scores without connecting accounts.
+- The README shows the current editor in both themes. The [reference](docs/REFERENCE.md) covers editor controls, command-line options, costs and privacy.
 - Describe the moments you want in a clip prompt, import Twitch clips and past broadcasts, or record a timed segment of a live channel.
 - Delete a project and its generated files from the project list or editor after confirming its title.
 - Sign in to YouTube once: when YouTube answers a link with "Sign in to confirm you're not a bot", click **Sign in to YouTube** on the Setup page (or run `pnpm youtube-login`). OneClip opens YouTube's sign-in page in a browser window with its own profile (`.oneclip/youtube-browser`); you sign in and close it, and OneClip reads that profile's youtube.com cookies through a headless copy of the same browser (DevTools protocol, so the browser decrypts them itself) and saves them for yt-dlp in `.oneclip/youtube-cookies.txt`. Downloads and subtitle fetches pass them with `--cookies` for YouTube links only. The bot-check error now says what to do instead of yt-dlp's cookie advice, and `pnpm run doctor` shows a "YouTube sign-in" line. `--sign-out` or **Sign out** forgets it.
