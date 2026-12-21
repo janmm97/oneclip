@@ -31,7 +31,7 @@
     "build": "pnpm --filter @oneclip/web build"
   },
   "devDependencies": {
-    "@types/node": "^22.19.0",
+    "@types/node": "^26.6.12",
     "concurrently": "^10.0.7",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2",
