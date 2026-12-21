@@ -36,7 +36,7 @@ A **terminal** is a window where you type commands instead of clicking. You'll u
 
 ## Step 2. Install the tools
 
-OneClip needs four free programs. You install them once.
+Install Git, Node.js and FFmpeg. Python is optional for local files.
 
 | Tool | What it's for |
 |---|---|
@@ -85,7 +85,7 @@ brew install git node ffmpeg python@3.12 yt-dlp
 git --version; node --version; ffmpeg -version
 ```
 
-✅ You should see three version numbers, something like `git version 2.56.1`, `v26.13.1` and `ffmpeg version 9.1-full_build…`. The Node number (the one starting with `v`) must be **v22.13 or higher**.
+✅ You should see three version numbers, something like `git version 2.56.1`, `v26.13.1` and `ffmpeg version 9.1-full_build…`. The Node number (the one starting with `v`) must be **v22.16+ on Node 22, or v24 or newer**.
 
 ❌ If you see `is not recognized` or `command not found`: close the terminal, open a new one and try again. Still failing? Restart your computer once, then check again.
 
@@ -114,18 +114,20 @@ cd oneclip
 Install pnpm, the tool that installs OneClip's parts:
 
 ```bash
-npm install -g pnpm@10
+npm install -g pnpm@10.34.9
 ```
 
 Install OneClip's parts (takes 1–3 minutes):
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ✅ The last command ends with a line like `Done in 1m 12s`. You now have the folder `C:\Users\<you>\oneclip`, where `<you>` is your own user name (on a Mac: `/Users/<you>/oneclip`).
 
 > **Remember the folder.** From now on, every OneClip command runs **inside** the `oneclip` folder. If you open a new terminal, type `cd ~/oneclip` first.
+
+**Try it before signing up.** Run `pnpm demo`, then `pnpm dev`. Open the link printed by the demo to practice with a generated video and sample captions. Press Ctrl+C to stop the app before continuing.
 
 ## Step 4. Connect One and TypeSafe
 
@@ -135,7 +137,7 @@ OneClip asks **Jev** (an AI from TypeSafe) which moments of your video make the 
 
 ![How it fits together: OneClip on your computer asks One, One calls TypeSafe's Jev with your connection, and the scores come back. Your video file stays on your computer; only clip text and sound/picture measurements are sent](images/guide/04-how-one-works.png)
 
-If you connect OpenRouter (Step 4d) or have Claude Code or OpenCode installed, the default **Auto** edit planner also sends each clip's text to that AI to plan the edit. To keep that step on your computer, choose **Template (no agent)** under **Edit planner** on the New clip screen.
+New web projects use the **Built-in editor**. Jev still receives excerpts and any prompt for ranking. Selecting **CLI agent** also sends clip text to that agent. Sharing frames with Claude Code is optional.
 
 **4a. Install One** (still in the `oneclip` folder):
 
@@ -174,15 +176,9 @@ one list
 
 ✅ You see a line with `typesafe` in it.
 
-**4d. Optional, most people can skip it: connect OpenRouter.** It gives AI-made edit plans for a fraction of a cent per clip. Without it, OneClip uses its free built-in planner.
-
-```bash
-one add open-router
-```
-
 ## Step 5. Check everything and start OneClip
 
-**5a. Run the setup.** It checks One, TypeSafe and Jev, sets up transcription and downloads the speech model (a few hundred MB, once):
+**5a. Run the setup.** It checks One, TypeSafe and Jev, sets up transcription and prepares the ONNX speech model. If faster-whisper is installed, it downloads its model on first use.
 
 ```bash
 pnpm run setup
@@ -220,34 +216,15 @@ The **Setup** page in the app shows the same checks as `pnpm run doctor`:
 
 ## Step 6. Make your first clips
 
-![Making clips in four screens: paste a link, wait while it works, pick the best clips, download them](images/guide/06-walkthrough.gif)
+1. In **New project**, paste a video link or the full path to a local file. On Windows, right-click a file and select **Copy as path**.
+2. Optionally describe a moment, such as “Keep the guest’s first customer story.” Choose the length, clip count and aspect ratios. Leave **Built-in editor** selected to use local editing rules.
+3. Confirm that you have permission to edit the video, then select **Generate clips**. Keep the terminal open while the worker transcribes the audio and asks Jev to rank highlights.
+4. Open **Clips** to compare picks. Try dragging a shot onto the timeline, editing text under **Captions** or adjusting the crop under **Frame**.
 
-**6a. Paste a video.** Click **New clip** at the top of the page.
+![OneClip showing the shot library, preview, caption controls and timeline](images/editor.png)
 
-![The New clip screen with its four steps numbered](images/guide/06-new-clip.png)
-
-1. **Video or podcast:** paste a YouTube link (or a link from most video, audio and podcast sites), or the full path to a video on your computer. On Windows: hold **Shift**, right-click the file, choose **Copy as path**, and paste.
-2. **Clip length** and **Clips to keep:** the defaults (30–60 seconds, 5 clips) are a good start.
-3. Tick **I own this video or am authorised to edit it.** Only use videos you have the right to edit.
-4. Click **Find clips**.
-
-**6b. Wait while it works.** OneClip downloads the video, writes a transcript, measures the sound and picture, and asks Jev to score each possible clip. You can watch each stage. A 10-minute video takes a few minutes on a normal laptop. You can close the browser tab: the work carries on as long as the terminal stays open.
-
-**6c. Pick your clips.** When it's done you see the clips ranked by Jev, best first.
-
-![Hook results: clips ranked by Jev, with a preview and the reasons for each score](images/guide/06-results.png)
-
-1. Click a clip on the left to preview it and see why Jev scored it that way.
-2. **Quick preview** makes a fast, low-quality version to check.
-3. **Render 1080p** makes the final vertical video. **Render all** does every clip. The first render is slower: it downloads a small helper (~131 MB) once.
-
-**6d. Get your files.** Click **Exports** (top right of the results page) to play and download every finished clip.
-
-![The Exports page with finished clips and their download buttons](images/guide/06-exports.png)
-
-Your finished clips (the **Render 1080p** ones, not the quick previews) are also saved automatically in the **`clips`** folder inside your `oneclip` folder: one folder per video, named after the video in lowercase with dashes plus a short code, with the clips numbered in rank order (for example `clips/my-video-f29150aa/01-they-buy-tools-before.mp4`). On Windows you can open it by pasting `explorer clips` in the terminal (Mac: `open clips`).
-
-🎉 That's it. You've made your first clips.
+5. Choose **Preview** to check the current shape. **Export** renders the selected clip in all chosen shapes. **Export all** renders every clip. The first Remotion render downloads a browser.
+6. Open **Exports** to play or download the files. Find final MP4s in the project’s subfolder under `clips/`.
 
 ## Every day after that
 
@@ -308,7 +285,7 @@ pnpm run doctor and tell me if anything is not green.
 
 When `pnpm run doctor` says **Ready to clip.**, type `/exit` to leave Claude Code and carry on from [Step 5c](#step-5-check-everything-and-start-oneclip).
 
-> **Using Claude Code as OneClip's edit planner.** Once Claude Code is installed, the default **Auto** setting under **Edit planner** on the New clip screen can pick it (after OpenRouter, if you connected that), and you can also choose **Claude Code** yourself. It runs with every tool turned off, so it can only answer, not change anything. Clip text then goes to Claude as well as to Jev. To keep that step on your computer, choose **Template (no agent)**. Only use your own Claude account: Anthropic's terms don't allow sharing a Claude login with someone else.
+> To use Claude Code for editing, select **CLI agent**, **Claude Code** and a model in **New project**. The model receives clip text. Leave frame sharing off if you only want to send text.
 
 ## If something goes wrong
 
@@ -316,7 +293,7 @@ When `pnpm run doctor` says **Ready to clip.**, type `/exit` to leave Claude Cod
 |---|---|
 | `winget is not recognized` | Install **App Installer** from the Microsoft Store, then open a new terminal |
 | `git`, `node`, `ffmpeg` or `one` `is not recognized` / `command not found` | Close the terminal and open a new one. Still there? Restart the computer once |
-| `node` shows a version below 22.13 | Run `winget upgrade --id OpenJS.NodeJS.LTS -e` (Mac: `brew upgrade node`), then open a new terminal |
+| `node` shows a version below 22.16 or version 23 | Run `winget upgrade --id OpenJS.NodeJS.LTS -e` (Mac: `brew upgrade node`), then open a new terminal |
 | `pnpm install` says `EPERM` or "operation not permitted" | Close other programs that may be using the folder (a code editor, OneDrive syncing), then run it again |
 | `pnpm setup` did something strange | Use `pnpm run setup`. The same for `pnpm run doctor` |
 | Doctor: **One CLI installed** is red | `npm install -g @withone/cli`, then open a new terminal |
@@ -326,10 +303,10 @@ When `pnpm run doctor` says **Ready to clip.**, type `/exit` to leave Claude Cod
 | Doctor: **Transcription engine** says faster-whisper is missing | Nothing to do: OneClip uses its built-in transcriber instead. For better transcripts, install Python 3.12 (Step 2) and run `pnpm run setup` again |
 | The browser says "This site can't be reached" | OneClip isn't running. Go to the terminal, `cd ~/oneclip`, `pnpm dev`, and wait for `Ready` |
 | "No complete thoughts fit this clip length" | Pick a shorter **Clip length**: the video doesn't have enough complete sentences that fit the length you chose |
-| The first **Render 1080p** is slow | Normal: it downloads a small helper (~131 MB) once. Or pick the **FFmpeg** renderer |
-| A render failed | Click **Render 1080p** again, or switch **Renderer** to **FFmpeg** |
+| The first **Export** is slow | Normal: it downloads a small helper (~131 MB) once. Or pick the **Simple (faster)** renderer |
+| A render failed | Click **Export** again, or choose **Simple (faster)** in a new project |
 
-Still stuck? Run `pnpm run doctor` and copy what it prints. It contains no passwords, but it does show your One account name: you can delete that line before posting. Then [open an issue](https://github.com/janmm97/oneclip/issues).
+Still stuck? Run `pnpm run doctor` and remove account details, local paths and any other sensitive information before sharing the relevant lines. Then [open an issue](https://github.com/janmm97/oneclip/issues).
 
 ## Words used in this guide
 
@@ -346,4 +323,4 @@ Still stuck? Run `pnpm run doctor` and copy what it prints. It contains no passw
 | **pnpm** | The tool that installs and starts OneClip |
 | **127.0.0.1:3000** | The address of OneClip on your own computer. Nobody else can open it |
 
-For everything else (how Jev ranks clips, settings, costs and privacy), see the [README](../README.md).
+For details on ranking, settings, costs and privacy, see the [reference](REFERENCE.md).

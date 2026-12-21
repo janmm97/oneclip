@@ -6,7 +6,8 @@ import "./globals.css";
 
 
 export const metadata: Metadata = {
-  title: "OneClip",
+  title: "OneClip · Local AI video clipper and editor",
+  robots: { index: false, follow: false },
   description: "Local AI video clipper: finds the strongest hooks in your video and renders vertical clips on your machine.",
 };
 

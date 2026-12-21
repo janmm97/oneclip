@@ -35,7 +35,7 @@ const HINTS: Record<OneErrorCode, string> = {
   UPSTREAM: "TypeSafe, OpenRouter or One had a temporary error. Retry in a moment.",
   TIMEOUT: "The One CLI did not answer in time. Check your connection and retry.",
   BAD_RESPONSE: "The One CLI returned output OneClip could not read. Update the CLI and retry.",
-  UNKNOWN: "Unexpected One CLI error. Run `pnpm doctor` for details.",
+  UNKNOWN: "Unexpected One CLI error. Run `pnpm run doctor` for details.",
 };
 
 export class OneError extends Error {

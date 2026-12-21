@@ -7,16 +7,16 @@ Thanks for helping. OneClip is small on purpose: a local pipeline (transcribe â†
 ```bash
 git clone https://github.com/janmm97/oneclip.git
 cd oneclip
-corepack enable          # gives you the pinned pnpm
-pnpm install
-pnpm run setup           # Python deps, Remotion browser, then the doctor
+npm install -g pnpm@10.34.9
+pnpm install --frozen-lockfile
+pnpm demo                # optional local sample project
 pnpm test
 pnpm dev                 # http://127.0.0.1:3000
 ```
 
 `pnpm run setup` (with `run`) matters: plain `pnpm setup` is pnpm's own built-in command.
 
-You need Node 22.12+, Python 3.10+, FFmpeg on PATH and, for real runs, the One CLI with a TypeSafe connection (see the README). Tests don't need One, TypeSafe or an agent.
+You need Node 22.16+ on the 22.x line or Node 24+, FFmpeg and FFprobe on PATH and, for real runs, the One CLI with a TypeSafe connection (see the README). Tests don't need One, TypeSafe or an agent.
 
 ## Where things live
 

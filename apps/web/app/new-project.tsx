@@ -79,7 +79,7 @@ export function NewProject() {
   const [minutes, setMinutes] = useState(String(TWITCH_CAPTURE_MINUTES[0]));
   const [meta, setMeta] = useState<YouTubeMeta>();
   const [authorized, setAuthorized] = useState(false);
-  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "", vision: "agent", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
+  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "template", vision: "off", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
   const [busy, setBusy] = useState<"meta" | "go">();
   const [error, setError] = useState<string>();
   const [needsTick, setNeedsTick] = useState(false);
@@ -192,12 +192,15 @@ export function NewProject() {
             placeholder={twitch ? "Find the last play of each round and keep my reaction after the win. Skip the lobby." : "Find the moment the guest explains how they got their first customer. Keep the punchline."}
             className="block min-h-20 w-full resize-y bg-transparent px-3.5 py-2.5 text-fg placeholder:text-muted/70 focus-visible:outline-none"
           />
-          <div className="mx-3 border-t border-line pt-1.5 pb-3">
-            <AgentPicker value={s.planner} disabled={busy === "go"} onChange={(planner) => setS({ ...s, planner })} />
+          <div className="mx-3 grid gap-2 border-t border-line py-3">
+            <Segmented label="Editing method" options={[["template", "Built-in editor"], ["cli", "CLI agent"]] as const}
+              value={s.planner === "template" ? "template" : "cli"}
+              onChange={(mode) => setS({ ...s, planner: mode === "template" ? "template" : "", vision: "off" })} />
+            {s.planner !== "template" && <AgentPicker value={s.planner} disabled={busy === "go"} onChange={(planner) => setS({ ...s, planner, vision: "off" })} />}
           </div>
         </div>
         <p id="clip-prompt-hint" className="text-xs text-muted">
-          {clipPrompt.trim() ? "Your prompt goes to the clip scorer and AI editor. You may get fewer clips if only a few moments match." : "Describe a topic, quote or moment, or leave this blank for automatic highlights."}
+          {clipPrompt.trim() ? "Your prompt goes to Jev and any selected AI editor. You may get fewer clips if only a few moments match." : "Describe a topic, quote or moment, or leave this blank for automatic highlights."}
         </p>
       </div>
 
@@ -260,14 +263,18 @@ export function NewProject() {
         <Field label="What kind of video is it?" hint="Helps Jev, OneClip's clip judge, spot the best part: the chorus of a song, the end of a story, the big play in a game.">
           <Select options={CONTENT} value={s.content} onChange={(e) => setS({ ...s, content: e.target.value })} />
         </Field>
-        <label className="flex items-start gap-2 text-sm">
+        {s.planner.startsWith("claude-code") && <label className="flex items-start gap-2 text-sm">
           <input className="mt-1 accent-tally" type="checkbox" checked={s.vision !== "off"} onChange={(e) => setS({ ...s, vision: e.target.checked ? "agent" : "off" })} />
-          Allow a supported vision model to receive scene and export frames
-        </label>
-        <p className="text-xs text-muted">Jev ranks candidate clips using the transcript. The selected editing agent also receives clip text.</p>
+          Share sampled scene and export frames with Claude Code
+        </label>}
       </div>
       </details>
 
+      <p className="text-xs text-muted">
+        Jev receives transcript excerpts and your prompt through One to rank clips. Usage may cost credits.{" "}
+        {s.planner === "template" ? "The built-in editor uses local rules." : "Your agent also receives clip text and instructions."}{" "}
+        <a href="/setup" target="_blank" rel="noopener" className="underline">Check setup</a>
+      </p>
       <label className="flex items-start gap-2.5 text-sm">
         <input
           ref={ownership}

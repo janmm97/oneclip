@@ -2,11 +2,13 @@
   "name": "oneclip",
   "version": "0.1.0",
   "private": true,
-  "description": "Open-source local AI video clipper: One CLI + TypeSafe Jev find the hooks, an agent plans the edit, FFmpeg + Remotion render vertical shorts.",
+  "description": "Open-source AI video clipper and local timeline editor for turning videos and podcasts into captioned shorts.",
+  "repository": "github:janmm97/oneclip",
+  "homepage": "https://github.com/janmm97/oneclip#readme",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": "^22.16.0 || >=24.0.0"
   },
   "packageManager": "pnpm@10.34.9",
   "scripts": {
@@ -22,6 +24,7 @@
     "edit": "tsx scripts/edit.ts",
     "eval:hooks": "tsx scripts/eval-hooks.ts",
     "sample": "tsx scripts/make-sample.ts",
+    "demo": "tsx scripts/demo.ts",
     "e2e": "tsx scripts/e2e.ts",
     "lint": "tsc --noEmit -p tsconfig.json && pnpm --filter @oneclip/web typecheck",
     "test": "vitest run --dir tests",

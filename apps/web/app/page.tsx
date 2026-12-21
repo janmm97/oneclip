@@ -13,7 +13,8 @@ const TONE = { ready: "good", failed: "bad", queued: "neutral" } as const;
 const STATUS: Record<string, string> = { ready: "Ready", failed: "Failed", queued: "Waiting" };
 
 export default async function Home() {
-  const projects = await app().db.select().from(schema.projects).orderBy(desc(schema.projects.createdAt)).all();
+  const { id, title, createdAt, status } = schema.projects;
+  const projects = await app().db.select({ id, title, createdAt, status }).from(schema.projects).orderBy(desc(schema.projects.createdAt)).all();
   return (
     <div className="mx-auto grid max-w-[78rem] items-start gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(19rem,1fr)] lg:gap-12 lg:pt-4">
       <section className="min-w-0">
@@ -46,7 +47,7 @@ export default async function Home() {
               ))}
             </ul>
           ) : (
-            <p className="m-1 rounded-md border border-dashed border-line px-3 py-6 text-center text-sm text-muted">No projects yet. Your first one shows up here.</p>
+            <p className="m-1 rounded-md border border-dashed border-line px-3 py-6 text-center text-sm text-muted">No projects yet. Run <code>pnpm demo</code> in the OneClip folder to try the editor without an account.</p>
           )}
         </div>
       </aside>

@@ -37,7 +37,7 @@ export async function runChecks(cfg: Config, opts: { one?: OneClient; testJev?: 
   const add = (c: Check) => checks.push(c);
 
   const nodeMajor = Number(process.versions.node.split(".")[0]);
-  add({ id: "node", label: "Node.js 22.13+", required: true, ok: nodeMajor >= 23 || (nodeMajor === 22 && Number(process.versions.node.split(".")[1]) >= 13), detail: `v${process.versions.node}`, fix: "Install Node.js 22 LTS or newer from nodejs.org" });
+  add({ id: "node", label: "Node.js 22.16+ or 24+", required: true, ok: nodeMajor >= 24 || (nodeMajor === 22 && Number(process.versions.node.split(".")[1]) >= 16), detail: `v${process.versions.node}`, fix: "Install Node.js 24 LTS or newer from nodejs.org" });
 
   const ff = await version(cfg.ffmpeg, ["-hide_banner", "-version"]);
   const fp = await version(cfg.ffprobe, ["-hide_banner", "-version"]);
@@ -95,7 +95,7 @@ export async function runChecks(cfg: Config, opts: { one?: OneClient; testJev?: 
   const models = await discoverModels().catch(() => []);
   add({ id: "model-servers", label: "Local and custom models", required: false, ok: !!models.length,
     detail: models.map(([, name]) => name).join(", ") || "No model server detected",
-    fix: "Start Ollama or LM Studio, or set ONECLIP_MODEL_URL to a compatible API. Refresh the editing agent list." });
+    fix: "Start Ollama or LM Studio, or set ONECLIP_MODEL_URL to a compatible API. Use --planner with pnpm clip." });
   add({ id: "direct-models", label: "GPT Astra and Muse Wonder", required: false,
     ok: !!(process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.META_API_KEY || (await one.findOpenRouterConnection().catch(() => undefined))),
     detail: `GPT Astra · Latest uses ${process.env.OPENAI_API_KEY ? "OpenAI" : process.env.OPENROUTER_API_KEY ? "OpenRouter" : "OpenRouter via One"}. Muse Wonder ${process.env.META_API_KEY ? "has a Meta key configured" : "requires META_API_KEY"}.`,

@@ -63,7 +63,7 @@ export function AgentPicker({ value, onChange, disabled, compact }: {
   const loading = !!active && !current;
   const validModel = models.some((m) => m.id === cli?.model);
   const saved = cliSelection(value);
-  const savedLabel = saved ? [label(saved.id), saved.model].filter(Boolean).join(" · ") : "Choose a CLI agent";
+  const savedLabel = saved ? [label(saved.id), saved.model].filter(Boolean).join(" · ") : value === "template" ? "Built-in editor" : "Choose a CLI agent";
   const summary = missing && !checking && choice === value ? savedLabel + " · unavailable" : savedLabel;
 
   function pickerHint() {
