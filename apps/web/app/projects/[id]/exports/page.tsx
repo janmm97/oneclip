@@ -50,6 +50,7 @@ export default function Exports({ params }: { params: Promise<{ id: string }> })
   const rankOf = (clipId: string) => clips.find((c) => c.id === clipId)?.rank;
   const done = view.renders.filter((r) => r.status === "done").sort((a, b) => (rankOf(a.clipId) ?? 99) - (rankOf(b.clipId) ?? 99));
   const rendering = view.jobs.filter((j) => j.kind === "render" && (j.status === "queued" || j.status === "running"));
+  const failed = view.jobs.filter((j) => j.kind === "render" && j.status === "failed").at(-1);
 
   return (
     <div>
@@ -80,6 +81,9 @@ export default function Exports({ params }: { params: Promise<{ id: string }> })
         </p>
       ) : null}
 
+      {failed && !view.jobs.some((j) => j.kind === "render" && j.clipId === failed.clipId && j.ratio === failed.ratio && j.createdAt > failed.createdAt && j.status === "done") && (
+        <Notice tone="warn">Export failed for clip #{rankOf(failed.clipId ?? "")}. {failed.error}</Notice>
+      )}
       {done.length ? (
         <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] sm:gap-5">
           {done.map((r) => (
@@ -97,8 +101,8 @@ export default function Exports({ params }: { params: Promise<{ id: string }> })
                 <span className="num font-medium">#{rankOf(r.clipId) ?? "?"}</span>
                 <Badge tone={r.quality === "final" ? "good" : "neutral"}>{r.quality === "final" ? "HD" : "Draft"}</Badge>
                 {r.qa ? (
-                  <Badge tone={QA_BADGE[r.qa.verdict].tone} title={`Quality check by ${r.qa.reviewer}, ${r.qa.frames} frames, ${r.qa.passes} pass(es)`}>
-                    {QA_BADGE[r.qa.verdict].label}
+                  <Badge tone={r.qa.issues.length ? "warn" : QA_BADGE[r.qa.verdict].tone} title={`Quality check by ${r.qa.reviewer}, ${r.qa.frames} frames, ${r.qa.passes} pass(es)`}>
+                    {r.qa.issues.length ? "Needs a look" : QA_BADGE[r.qa.verdict].label}
                   </Badge>
                 ) : null}
                 <span className="num text-xs text-muted">{r.ratio ?? "9:16"}</span>
@@ -106,13 +110,14 @@ export default function Exports({ params }: { params: Promise<{ id: string }> })
                   <Download className="size-4" aria-hidden />
                 </a>
               </div>
+              {r.hasSubtitles && <a className="block border-t border-line px-3 py-2 text-xs text-muted hover:text-fg" href={`/api/media/render/${r.id}?subtitles=1`} download>Download subtitles (.srt)</a>}
               {r.qa ? <QaDetails qa={r.qa} /> : null}
             </li>
           ))}
         </ul>
       ) : !rendering.length ? (
         <p className="glass mt-8 rounded-xl px-4 py-10 text-center text-sm text-muted">
-          No videos yet. Open a clip and press <span className="font-medium text-fg">Save video</span>.
+          No videos yet. Open a clip and press <span className="font-medium text-fg">Export</span>.
         </p>
       ) : null}
     </div>

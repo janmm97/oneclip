@@ -7,6 +7,8 @@ import { MODEL_SIZES } from "../transcription/types.ts";
 
 export const CAPTION_MODES = ["english", "original", "off"] as const;
 export const CLIP_PROMPT_LIMIT = 1000;
+export const UPLOAD_EXTENSIONS = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"];
+export const UPLOAD_LIMIT = 8 * 1024 ** 3;
 export const TWITCH_CAPTURE_MINUTES = [5, 10, 15, 30] as const;
 
 export const CODEX_MODEL = /^gpt-\d+(?:\.\d+)*-(?:astra|sol)$/;
@@ -29,6 +31,7 @@ export const PlannerSchema = z.union([
 ]);
 
 export const ProjectSettingsSchema = z.object({
+  autoExport: z.boolean().default(false),
   clipPrompt: z.string().trim().max(CLIP_PROMPT_LIMIT).transform((s) => s || undefined).optional(),
   twitchMinutes: z.literal(TWITCH_CAPTURE_MINUTES).optional(),
   preset: z.enum(Object.keys(DURATION_PRESETS) as [keyof typeof DURATION_PRESETS, ...(keyof typeof DURATION_PRESETS)[]]).default("standard"),

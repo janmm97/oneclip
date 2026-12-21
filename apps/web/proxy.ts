@@ -14,5 +14,5 @@ export function proxy(req: NextRequest) {
   return NextResponse.next();
 }
 
-// The B-roll route calls guard itself. Bypass the proxy's request-body clone for streamed videos.
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|api/projects/[^/]+/broll$).*)"] };
+// Both video routes call guard themselves. Bypass the proxy's request-body clone for streamed videos.
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|api/projects/upload$|api/projects/[^/]+/broll$).*)"] };

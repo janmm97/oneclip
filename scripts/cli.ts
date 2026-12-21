@@ -5,7 +5,7 @@
  *             [--transcriber auto|faster-whisper|whisper-onnx] [--model small]
  *             [--planner auto|astra|muse|ollama:ID|lmstudio:ID|compatible:ID|openrouter|claude-code|codex|opencode|template]
  *             [--captions english|original|off]
- *             [--style auto|classic|streamer|irl|general]
+ *             [--style auto|reel|classic|streamer|irl|general]
  *             [--content auto|music_video|song|podcast|talk|stream|gameplay|film|vlog|sports|footage]
  *             [--vision agent|off (agent: use the selected agent when it supports vision)]
  *             [--ratio 9:16|1:1|4:5|16:9|4:3 (comma-separated for several, e.g. 9:16,16:9)]

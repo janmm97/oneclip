@@ -4,7 +4,7 @@ import { basename, extname, isAbsolute, join } from "node:path";
 import { and, asc, eq } from "drizzle-orm";
 import { clipFolder, safeName, type Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
-import { clips, jevCache, projects, projectScores, projectSources, renders, transcripts } from "../db/schema.ts";
+import { clips, jobs, jevCache, projects, projectScores, projectSources, renders, transcripts } from "../db/schema.ts";
 import { DURATION_PRESETS, findCandidates, type ClipCandidate } from "../discovery/segment.ts";
 import { promptTimes } from "../discovery/prompt.ts";
 import type { ContentType } from "../discovery/content-types.ts";
@@ -17,6 +17,7 @@ import { ALLOWED_EXTENSIONS, extractAudio, probe, thumbnail, verifyRender, type 
 import { downloadSource, ensureAudio, ensureVideo, isRemoteSource } from "../media/source.ts";
 import type { JevResponse } from "../one/client.ts";
 import { compilePlan } from "../plan/compile.ts";
+import { reelSpeech } from "../plan/reel.ts";
 import { fitBroll } from "../plan/schema.ts";
 import { punchIn, styleDraft, styleFor } from "../plan/edit-style.ts";
 import { planForRatio } from "../plan/frame.ts";
@@ -26,6 +27,7 @@ import { EditPlanSchema, RATIOS, ratioSlug, type EditPlan, type PlanDraft, type 
 import { redact } from "../proc.ts";
 import { fixPlan, reviewRender, type QaReport, type RenderReviewer } from "../render/qa.ts";
 import type { RenderJob, VideoRenderer } from "../render/types.ts";
+import { masterSrt } from "../render/subtitles.ts";
 import { fetchEnglishSubtitles } from "../transcription/subtitles.ts";
 import type { Transcript, TranscriptionProvider, Word } from "../transcription/types.ts";
 import type { YouTubeMeta } from "../youtube.ts";
@@ -184,7 +186,7 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
   // Sound and picture are measured while Whisper runs, so the live reader can use them.
   const signalsP = analyzeSignals(cfg.ffmpeg, source);
   signalsP.catch(() => undefined);
-  const meta = readSourceMeta(dir, project.sourceUrl ? title : basename(project.sourcePath ?? source, extname(project.sourcePath ?? source)));
+  const meta = readSourceMeta(dir, project.sourceUrl ? title : basename(title, extname(title)));
   const profileOf = async (words: Word[]) => {
     const signals = await signalsP;
     const heard = classifyMedia(signals, words);
@@ -298,7 +300,7 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
   // After a live read, the same sentences Jev already scored (cache hits below).
   const spoken = transcript.words.length < 20 ? [] : reader ? await reader.finish(transcript.words) : findCandidates(videoId, transcript.words, settings.preset, { maxCandidates: max });
   const sentences = spoken.filter((c) => !outsideMain(profile, c));
-  const shortClip = twitch?.kind === "clip" && info.duration < DURATION_PRESETS[settings.preset].min;
+  const shortClip = info.duration > 0 && info.duration < DURATION_PRESETS[settings.preset].min;
   const times = shortClip ? [0] : settings.clipPrompt ? promptTimes(settings.clipPrompt, transcript.words, scenes, info.duration) : [];
   const focused = times.length
     ? findMoments(videoId, signals, transcript.words, settings.preset, kind, Math.floor(max / 2), info.duration, undefined, times)
@@ -330,7 +332,7 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
   await db.delete(clips).where(eq(clips.projectId, project.id));
   for (const [i, r] of ranked.entries()) {
     await updateJob(db, job.id, { progress: 0.86 + (i / ranked.length) * 0.13, message: `Planning clip ${i + 1}/${ranked.length} with ${planner.name}` });
-    const { plan, planError } = await planClip(planner, r.candidate, transcript, r.evaluation, settings, captions.words, profile.type);
+    const { plan, planError } = await planClip(planner, r.candidate, transcript, r.evaluation, settings, captions.words, profile.type, info.duration);
     await db.insert(clips).values({
       id: `${project.id}:${r.candidate.id}`,
       projectId: project.id,
@@ -342,8 +344,18 @@ export async function runAnalyze(deps: PipelineDeps, job: Job): Promise<void> {
       planError,
     });
   }
-  await db.update(projects).set({ status: "ready", updatedAt: Date.now() }).where(eq(projects.id, project.id));
-  await updateJob(db, job.id, { status: "done", progress: 1, stage: "plan", message: `${ranked.length} clips ready` });
+  // Commit the handoff together. A worker restart must never enqueue half a batch twice.
+  await db.transaction(async (tx) => {
+    if (settings.autoExport && ranked.length) {
+      const batch = ranked.flatMap(({ candidate }) => settings.ratios.map((ratio) => ({
+        id: randomUUID(), projectId: project.id, clipId: project.id + ":" + candidate.id,
+        kind: "render", quality: "final", ratio, status: "queued", message: "Waiting to export",
+      })));
+      await tx.insert(jobs).values(batch);
+    }
+    await tx.update(projects).set({ status: "ready", updatedAt: Date.now() }).where(eq(projects.id, project.id));
+    await tx.update(jobs).set({ status: "done", progress: 1, stage: "plan", message: ranked.length + " clips ready", updatedAt: Date.now() }).where(eq(jobs.id, job.id));
+  });
 }
 
 const LANGUAGES: Record<string, string> = { ko: "Korean", ja: "Japanese", zh: "Chinese", es: "Spanish", fr: "French", de: "German", pt: "Portuguese", hi: "Hindi", tl: "Tagalog", id: "Indonesian", th: "Thai", vi: "Vietnamese", ru: "Russian", ar: "Arabic", it: "Italian" };
@@ -405,6 +417,7 @@ export async function planClip(
   settings: ProjectSettings,
   captionWords: Word[] = transcript.words,
   content?: ContentType,
+  sourceDuration = transcript.duration,
 ): Promise<{ plan: EditPlan; planError: string | null }> {
   const edit = styleFor(settings.editStyle, content);
   const translated = settings.captions === "english" && !!transcript.language && !transcript.language.startsWith("en");
@@ -415,15 +428,31 @@ export async function planClip(
   };
   const input = { candidate, words: transcript.words, evaluation, style, clipPrompt: settings.clipPrompt };
   const finish = (made: PlanDraft, by: string) => {
-    const draft = styleDraft(made, edit, transcript.words, candidate, translated);
+    let draft = styleDraft(made, edit, transcript.words, candidate, translated);
+    const speech = edit === "reel" && (candidate.kind !== "moment" ||
+      (candidate.media?.kind === "speech" && (content === "podcast" || content === "talk")));
+    if (speech) draft = reelSpeech(draft, candidate, transcript.words, sourceDuration);
+    else if (candidate.kind === "moment") {
+      draft = { ...draft, removeSilences: false, keep: [] };
+      if (edit === "reel") draft = { ...draft, segments: undefined, bed: undefined };
+    }
     if (style.template) draft.template = style.template;
     if (style.captionPreset) draft.captionPreset = style.captionPreset;
-    return punchIn(compilePlan(candidate, transcript.words, draft, by, "final", captionWords), edit, transcript.words);
+    if (settings.captions === "off") draft.captionPreset = "none";
+    const plan = compilePlan(candidate, transcript.words, draft, by, "final", captionWords, speech ? { sourceDuration } : {});
+    // Carry the editor's decision to protect a wide demo through automatic face tracking.
+    if (edit === "reel" && draft.layout === "blur-background") {
+      for (const cut of plan.cuts) cut.frame = { mode: "fit" };
+    }
+    if (edit === "reel" && draft.title === candidate.openingText.slice(0, 80)) {
+      // A fallback opener can be a greeting that was cut. Never put it back as a heading.
+      plan.title = plan.captions.flatMap((p) => p.words).slice(0, 7).map((w) => w.text).join(" ").slice(0, 80) || candidate.openingText.slice(0, 80);
+    }
+    if (edit === "reel" && !speech && content !== "stream" && content !== "gameplay") return plan;
+    return punchIn(plan, edit, transcript.words);
   };
   try {
     const draft = await planner.plan(input);
-    // Moments are a stretch of sound and picture: cutting the quiet parts would break the beat.
-    if (candidate.kind === "moment") Object.assign(draft, { removeSilences: false, keep: [] });
     return { plan: finish(draft, planner.name), planError: null };
   } catch (e) {
     const fallback = new TemplatePlanner();
@@ -472,7 +501,8 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
   mkdirSync(outDir, { recursive: true });
 
   // Chosen renderer first; FFmpeg-only as the fallback if it fails or isn't installed.
-  const order = [...new Set([settings.renderer, "ffmpeg" as const])].map((k) => deps.renderers[k]).filter((r): r is VideoRenderer => Boolean(r));
+  const preferred = vision.source?.hdrTransfer ? "ffmpeg" : settings.renderer;
+  const order = [...new Set([preferred, "ffmpeg" as const])].map((k) => deps.renderers[k]).filter((r): r is VideoRenderer => Boolean(r));
   const problems: string[] = [];
   const renderTo = async (p: EditPlan, path: string, note = "") => {
     for (const renderer of order) {
@@ -492,7 +522,7 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
         await renderer.render(rj);
         const v = await verifyRender(cfg.ffprobe, path, { width: p.output.width, height: p.output.height, duration: p.outputDuration });
         if (!v.ok) throw new Error(`Output check failed: ${v.problems.join("; ")}`);
-        return { renderer, v, ms: Date.now() - started };
+        return { renderer, v, plan: p, ms: Date.now() - started };
       } catch (e) {
         problems.push(`${renderer.name}: ${redact((e as Error).message).slice(0, 300)}`);
       }
@@ -550,10 +580,21 @@ export async function runRender(deps: PipelineDeps, job: Job): Promise<void> {
     }
   }
   if (done) {
+    const renderId = randomUUID();
+    if (quality === "final") {
+      const subtitles = masterSrt(done.plan);
+      if (subtitles) {
+        try {
+          writeFileSync(join(dir, renderId + ".srt"), subtitles, { flag: "wx" });
+        } catch {
+          problems.push("Could not save the subtitle file");
+        }
+      }
+    }
     // No thumbnail is no reason to drop a good render.
     await thumbnail(cfg.ffmpeg, outPath, Math.min(1, plan.outputDuration / 2), thumbPath).catch(() => undefined);
     await db.insert(renders).values({
-      id: randomUUID(),
+      id: renderId,
       projectId: project.id,
       clipId: clip.id,
       quality,

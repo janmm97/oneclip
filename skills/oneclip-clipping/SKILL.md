@@ -19,6 +19,8 @@ How to read the numbers: **(vendor)** means a figure from a company that sells a
 
 ## 1. Pick the moments: elimination, not discovery
 
+For the automatic Reel edit, use `--style reel`. The `captionPreset: "reel"` look groups one to three words around pauses and punctuation. Write a distinct, accurate title of up to 48 characters so the opening text can accompany the first spoken line.
+
 Start from OneClip's ranked candidates (`hooks.live.jsonl`, the project page) and the transcript, then **throw out** until only clips you would post are left. A 2-hour podcast usually has about 4–8 truly postable moments. Plan for **3–5 strong clips per hour** and treat any AI list (Jev's included) as a long list for you to cut down.
 
 A moment survives only if **all three** are true:

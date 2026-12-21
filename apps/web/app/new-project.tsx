@@ -1,9 +1,10 @@
 "use client";
 
 import { CLIP_PROMPT_LIMIT, CONTENT_TYPES, DURATION_PRESETS, extractYouTubeId, RATIOS, twitchSource, TWITCH_CAPTURE_MINUTES, type Ratio, type YouTubeMeta } from "@oneclip/core/browser";
-import { Check, ChevronDown, Link2, Minus, Play, Plus } from "lucide-react";
+import { Check, ChevronDown, Link2, Minus, Play, Plus, Upload, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
+import { UPLOAD_EXTENSIONS, UPLOAD_LIMIT } from "@oneclip/core/browser";
 import { AgentPicker } from "@/components/agent-picker";
 import { Button, Field, Input, Notice, Segmented, Select } from "@/components/ui";
 import { clampTopN, TOP_N_MAX, TOP_N_MIN, toggleRatio } from "@/lib/form";
@@ -24,7 +25,7 @@ const PRESETS = Object.entries(DURATION_PRESETS).map(([k, v]) => {
 });
 const RENDERERS = [
   ["remotion", "Animated (slower)"],
-  ["ffmpeg", "Simple (faster)"],
+  ["ffmpeg", "FFmpeg (faster)"],
 ] as const;
 const RECORDING_LENGTHS = TWITCH_CAPTURE_MINUTES.map((n) => [String(n), n + " min"] as const);
 
@@ -56,6 +57,7 @@ const CAPTIONS = [
   ["off", "No subtitles"],
 ] as const;
 const EDITS = [
+  ["reel", "Reel · hook and word highlights"],
   ["auto", "Match the kind of video"],
   ["streamer", "Streamer: your facecam over the game"],
   ["irl", "IRL: long takes with punch-ins"],
@@ -63,6 +65,7 @@ const EDITS = [
   ["classic", "Classic"],
 ] as const;
 const EDIT_HINTS: Record<string, string> = {
+  reel: "Open on the strongest line or action. Highlight spoken words in short phrases and punch in on changes of thought.",
   auto: "Streams and gameplay get the streamer edit, vlogs and sports the IRL one, podcasts, talks and music the classic one, other footage the fast one.",
   streamer: "Your facecam on top, the game below, short captions where they meet. The camera goes in every few seconds.",
   irl: "Few cuts and no captions. The picture goes in on the big moments and ends on a close-up.",
@@ -75,12 +78,17 @@ const CONTENT = [["auto", "Let OneClip guess"], ...Object.entries(CONTENT_TYPES)
 export function NewProject() {
   const router = useRouter();
   const [source, setSource] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File>();
+  const [progress, setProgress] = useState(0);
   const [clipPrompt, setClipPrompt] = useState("");
   const [minutes, setMinutes] = useState(String(TWITCH_CAPTURE_MINUTES[0]));
   const [meta, setMeta] = useState<YouTubeMeta>();
   const [authorized, setAuthorized] = useState(false);
-  const [s, setS] = useState({ preset: "standard", topN: 5, renderer: "remotion", planner: "template", vision: "off", captions: "english", content: "auto", editStyle: "auto", ratios: ["9:16"] as Ratio[] });
-  const [busy, setBusy] = useState<"meta" | "go">();
+  const [s, setS] = useState({ preset: "short", topN: 3, autoExport: true, renderer: "ffmpeg", planner: "template", vision: "off", captions: "english", content: "auto", editStyle: "reel", ratios: ["9:16"] as Ratio[] });
+  const [busy, setBusy] = useState<"go">();
+  const [lookingUp, setLookingUp] = useState(false);
+  const lookupVersion = useRef(0);
   const [error, setError] = useState<string>();
   const [needsTick, setNeedsTick] = useState(false);
   const ownership = useRef<HTMLInputElement>(null);
@@ -92,16 +100,48 @@ export function NewProject() {
   /** YouTube links get a title/thumbnail preview; other links show theirs once downloaded. */
   async function lookup() {
     if (!extractYouTubeId(clean)) return setMeta(undefined);
-    setBusy("meta");
+    const version = ++lookupVersion.current;
+    setLookingUp(true);
     setError(undefined);
     try {
-      setMeta(await api<YouTubeMeta>("/api/youtube", { method: "POST", body: JSON.stringify({ url: clean }) }));
+      const result = await api<YouTubeMeta>("/api/youtube", { method: "POST", body: JSON.stringify({ url: clean }) });
+      if (version === lookupVersion.current) setMeta(result);
     } catch (e) {
+      if (version !== lookupVersion.current) return;
       setMeta(undefined);
       setError((e as Error).message);
     } finally {
-      setBusy(undefined);
+      if (version === lookupVersion.current) setLookingUp(false);
     }
+  }
+
+  function chooseFile(video?: File) {
+    if (!video || busy === "go") return;
+    if (!UPLOAD_EXTENSIONS.some((ext) => video.name.toLowerCase().endsWith(ext)) || !video.size || video.size > UPLOAD_LIMIT)
+      return setError("Choose a non-empty MP4, MOV, M4V, WebM, MKV or AVI up to 8 GB.");
+    setSource("");
+    lookupVersion.current++;
+    setLookingUp(false);
+    setMeta(undefined);
+    setFile(video);
+    setError(undefined);
+  }
+
+  function upload(video: File, settings: object) {
+    return new Promise<{ projectId: string }>((resolve, reject) => {
+      const req = new XMLHttpRequest();
+      req.open("POST", "/api/projects/upload");
+      req.responseType = "json";
+      req.setRequestHeader("X-OneClip-Name", encodeURIComponent(video.name));
+      req.setRequestHeader("X-OneClip-Settings", encodeURIComponent(JSON.stringify(settings)));
+      req.setRequestHeader("X-OneClip-Authorized", String(authorized));
+      req.upload.onprogress = (e) => setProgress(Math.round(100 * e.loaded / video.size));
+      req.onerror = () => reject(new Error("Upload interrupted. Check that OneClip is running."));
+      req.onload = () => req.status === 201 && req.response?.projectId
+        ? resolve(req.response)
+        : reject(new Error(req.response?.error ?? "Could not import this video."));
+      req.send(video);
+    });
   }
 
   async function submit(e: React.FormEvent) {
@@ -112,13 +152,17 @@ export function NewProject() {
       return ownership.current?.focus();
     }
     setBusy("go");
+    lookupVersion.current++;
+    setLookingUp(false);
+    setProgress(0);
     setError(undefined);
     try {
-      const { projectId } = await api<{ projectId: string }>("/api/projects", {
+      const settings = { ...s, clipPrompt: clipPrompt.trim() || undefined, twitchMinutes: twitch?.kind === "live" ? Number(minutes) : undefined };
+      const { projectId } = file ? await upload(file, settings) : await api<{ projectId: string }>("/api/projects", {
         method: "POST",
         body: JSON.stringify({
           sourcePath: twitch?.url ?? clean, authorized, youtubeUrl: extractYouTubeId(clean) ? clean : "",
-          settings: { ...s, clipPrompt: clipPrompt.trim() || undefined, twitchMinutes: twitch?.kind === "live" ? Number(minutes) : undefined },
+          settings,
         }),
       });
       router.push(`/projects/${projectId}`);
@@ -130,29 +174,44 @@ export function NewProject() {
 
   return (
     <form onSubmit={submit} className="glass mt-6 grid grid-cols-1 gap-5 rounded-xl p-[clamp(1rem,1.6vw,1.75rem)]">
-      <Field
-        label="Video link or file path"
-        hint="Paste a YouTube link, Twitch channel, VOD, clip, other video URL or local file path."
-      >
-        <div className="flex gap-2">
-          <Input
-            required
-            value={source}
-            onChange={(e) => {
-              setSource(e.target.value);
-              setError(undefined);
-              setMeta(undefined);
-            }}
-            onBlur={lookup}
-            placeholder="https://youtu.be/…  or  C:\Videos\episode-12.mp4"
-            spellCheck={false}
-            className="min-w-0"
-          />
-          {extractYouTubeId(clean) ? <Button type="button" onClick={lookup} loading={busy === "meta"} aria-label="Preview video">
-            <Link2 aria-hidden />
-          </Button> : null}
-        </div>
-      </Field>
+      <div className="grid min-w-0 gap-2" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); chooseFile(e.dataTransfer.files[0]); }}>
+        <input hidden ref={picker} type="file" accept={UPLOAD_EXTENSIONS.join(",")} onChange={(e) => { chooseFile(e.target.files?.[0]); e.target.value = ""; }} />
+        <span className="text-sm font-medium">Source video</span>
+        {file ? (
+          <div className="flex min-w-0 items-center gap-2 rounded-md border border-line bg-raised px-3 py-2 text-sm">
+            <Upload className="size-4 shrink-0 text-tally-fg" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{file.name}</span>
+            <span className="num text-xs text-muted">{(file.size / 1024 ** 2).toFixed(1)} MB</span>
+            <Button type="button" size="icon" variant="ghost" aria-label="Remove video" disabled={busy === "go"} onClick={() => setFile(undefined)}><X /></Button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <Input
+              required
+              aria-label="Video link or file path"
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value);
+                lookupVersion.current++;
+                setLookingUp(false);
+                setError(undefined);
+                setMeta(undefined);
+              }}
+              onBlur={lookup}
+              placeholder="Paste a link or local path"
+              spellCheck={false}
+              className="min-w-0"
+            />
+            {extractYouTubeId(clean) ? <Button type="button" onClick={lookup} loading={lookingUp} aria-label="Preview video">
+              <Link2 aria-hidden />
+            </Button> : null}
+            <Button type="button" disabled={!!busy} onClick={() => picker.current?.click()}><Upload aria-hidden />Upload</Button>
+          </div>
+        )}
+        <p className="text-xs text-muted" role="status">{file
+          ? busy === "go" ? progress < 100 ? "Uploading · " + progress + "%" : "Checking video…" : "OneClip will save a copy in this project on your computer."
+          : "YouTube, Twitch channel, VOD or clip. You can also drop a video here up to 8 GB."}</p>
+      </div>
       {twitch?.kind === "live" ? (
         <Row label="Live recording length" hint="Recording starts when the worker opens the stream. For earlier moments, paste a past broadcast link.">
           <Segmented label="Live recording length" options={RECORDING_LENGTHS} value={minutes} onChange={setMinutes} />
@@ -205,6 +264,12 @@ export function NewProject() {
       </div>
 
       <Group title="Output">
+        <label className="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" className="mt-1 accent-tally" checked={s.autoExport} onChange={(e) => setS({ ...s, autoExport: e.target.checked })} />
+          <span className="grid gap-1 font-medium">Export HD videos automatically
+            <span className="text-xs font-normal text-muted">Save checked MP4s to Exports after editing. Turn off to review the cuts first.</span>
+          </span>
+        </label>
         <Row label="Clip length">
           <Segmented label="How long?" options={PRESETS} value={s.preset} onChange={(preset) => setS({ ...s, preset })} />
         </Row>
@@ -252,7 +317,7 @@ export function NewProject() {
         <summary className="flex items-center justify-between text-sm font-medium">Editing, captions & AI<ChevronDown className="size-4 group-open:rotate-180" /></summary>
         <div className="mt-4 grid gap-4">
         <Row label="Renderer">
-          <Segmented label="Caption style" options={RENDERERS} value={s.renderer} onChange={(renderer) => setS({ ...s, renderer })} />
+          <Segmented label="Renderer" options={RENDERERS} value={s.renderer} onChange={(renderer) => setS({ ...s, renderer })} />
         </Row>
         <Field label="Edit style" hint={EDIT_HINTS[s.editStyle]}>
           <Select options={EDITS} value={s.editStyle} onChange={(e) => setS({ ...s, editStyle: e.target.value })} />
@@ -301,7 +366,7 @@ export function NewProject() {
       <div className="flex items-center justify-end gap-4">
         <Button type="submit" className="w-full" variant="primary" loading={busy === "go"}>
           <Play aria-hidden />
-          {twitch?.kind === "live" ? "Record and generate clips" : "Generate clips"}
+          {twitch?.kind === "live" ? "Record and generate clips" : s.autoExport ? "Generate and export clips" : "Generate clips"}
         </Button>
       </div>
     </form>

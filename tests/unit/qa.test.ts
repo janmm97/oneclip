@@ -50,11 +50,15 @@ describe("FFmpeg checks", () => {
 });
 
 describe("which frames get reviewed", () => {
-  it("looks just after every cut, every 2 s and at the end, in order", () => {
+  it("looks on both sides of every cut, at the opening and at the end, in order", () => {
     const starts = cutStarts(plan);
     expect(starts).toHaveLength(3);
     const ts = reviewTimes(plan);
-    for (const s of starts.slice(1)) expect(ts.some((t) => Math.abs(t - (s + 0.2)) < 0.41)).toBe(true);
+    expect(ts[0]).toBe(0);
+    for (const s of starts.slice(1)) {
+      expect(ts.some((t) => t < s && s - t < 0.15)).toBe(true);
+      expect(ts.some((t) => t > s && t - s < 0.15)).toBe(true);
+    }
     expect(ts[ts.length - 1]).toBeGreaterThan(plan.outputDuration - 0.5);
     expect([...ts].sort((a, b) => a - b)).toEqual(ts);
   });

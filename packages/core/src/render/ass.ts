@@ -18,6 +18,7 @@ interface CaptionStyle {
  * `streamer` sits on the seam of a split frame, `keywords` pops only the emphasised words, `none` draws nothing.
  */
 export const CAPTION_STYLES: Record<EditPlan["editing"]["captionPreset"], CaptionStyle> = {
+  reel: { font: "Arial Black", size: 0.052, primary: "&H00FFFFFF", highlight: "&H003BEAFF", outline: 6, upper: true, y: 0.67 },
   "bold-pop": { font: "Arial Black", size: 0.06, primary: "&H00FFFFFF", highlight: "&H0000E5FF", outline: 6, upper: true, y: 0.72 },
   clean: { font: "Arial", size: 0.05, primary: "&H00FFFFFF", highlight: "&H00FFC94D", outline: 3, upper: false, y: 0.76 },
   karaoke: { font: "Arial Black", size: 0.055, primary: "&H80FFFFFF", highlight: "&H0066FF66", outline: 5, upper: true, y: 0.72 },
@@ -37,7 +38,7 @@ export const isAmount = (text: string) => /[$€£¥%]/.test(text) && /\d/.test(
 /** Where a caption at output time `t` goes when nothing is in its way: on the seam of a split frame in the streamer look, else the look's own height. */
 export function captionY(plan: EditPlan, t: number): number {
   const st = CAPTION_STYLES[plan.editing.captionPreset];
-  if (plan.editing.captionPreset !== "streamer") return st.y;
+  if (!["streamer", "reel"].includes(plan.editing.captionPreset)) return st.y;
   let end = 0;
   const cut = plan.cuts.find((c) => t < (end += (c.end - c.start) / (c.speed ?? 1)) - 1e-3) ?? plan.cuts[plan.cuts.length - 1];
   const f = cut && frameOf(cut, plan);
@@ -47,6 +48,19 @@ export function captionY(plan: EditPlan, t: number): number {
 /** Longest title the streamer look opens with: two short lines a viewer reads at a glance. */
 const HOOK_MAX = 48;
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
+
+/** A separate opening line keeps the spoken captions readable from frame one. */
+export function reelTitle(plan: EditPlan) {
+  const title = plan.title.trim();
+  if (plan.editing.captionPreset !== "reel" || !title || title.length > HOOK_MAX || /^(Visual|Sound|Music) moment at /i.test(title)) return;
+  const spoken = plain(plan.captions.slice(0, 12).flatMap((p) => p.words.map((w) => w.text)).join(" "));
+  if (spoken.startsWith(plain(title))) return;
+  const until = Math.min(plan.outputDuration, 2.4);
+  const y = plan.captions.some((c) => c.start < until && (plan.editing.captionPosition?.y ?? c.y ?? captionY(plan, c.start)) < 0.32) ? 0.67 : 0.17;
+  const longest = Math.max(1, ...title.split(/\s+/).map((s) => s.length));
+  const size = Math.round(plan.output.width * Math.min(0.058, 0.8 / longest, 1.95 / title.length));
+  return { title, y, until, size };
+}
 
 /**
  * The streamer look opens on the title for a second or two, in the captions' place. A long title, or one that only
@@ -165,13 +179,20 @@ export function buildAss(plan: EditPlan): string {
   const at = (y: number) => `\\an5\\pos(${Math.round(W * (plan.editing.captionPosition?.x ?? 0.5))},${Math.round(H * y)})`;
   const line = (start: number, end: number, text: string) => lines.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Cap,,0,0,0,,${text}`);
   const hook = hookTitle(plan);
+  const reel = reelTitle(plan);
+  if (reel) {
+    const pos = "\\an5\\pos(" + Math.round(W / 2) + "," + Math.round(H * reel.y) + ")";
+    line(0, reel.until, "{" + pos + "\\fs" + Math.round(reel.size * 1.41) + "\\fad(0,120)}" + assEscape(reel.title));
+  }
   if (hook) {
     const [a, b] = hook.lines.map(assEscape);
     line(0, hook.until, `{${at(hook.y)}\\i1\\c${HOOK_COLOR}}${a}${b ? `\\N{\\i0\\c${st.primary}}${b}` : ""}`);
   }
   for (const page of shownCaptions(plan)) {
     // Each page is centred on its own height (face-safe placement may move it), the same point the Remotion renderer uses.
-    const pos = `{${at(page.y)}}`;
+    const fitSize = plan.editing.captionPreset === "reel" ? Math.round(size * captionFit(plan, page.words.map((w) => w.text))) : size;
+    const fitTag = fitSize < size ? "\\fs" + fitSize : "";
+    const pos = "{" + at(page.y) + fitTag + "}";
     if (st.still) {
       const text = page.words.map((w) => `${plan.editing.captionPreset === "keywords" ? `{\\c${isAmount(w.text) ? MONEY_COLOR : st.primary}}` : ""}${assEscape(st.upper ? w.text.toUpperCase() : w.text)}`).join(" ");
       const fit = Math.floor(100 * captionFit(plan, page.words.map((w) => w.text)));
@@ -187,7 +208,8 @@ export function buildAss(plan: EditPlan): string {
         .map((x, j) => {
           const t = assEscape(st.upper ? x.text.toUpperCase() : x.text);
           const big = x.emphasis ? "\\fscx115\\fscy115" : "";
-          return j === i ? `{\\c${st.highlight}${big}}${t}{\\r}` : big ? `{${big}}${t}{\\r}` : t;
+          const reset = "{\\r" + fitTag + "}";
+          return j === i ? "{\\c" + st.highlight + big + "}" + t + reset : big ? "{" + big + "}" + t + reset : t;
         })
         .join(" ");
       line(w.start, end, `${pos}${text}`);

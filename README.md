@@ -9,7 +9,7 @@ OneClip turns long videos, podcasts and streams into short, captioned MP4s for Y
 
 ## What can OneClip do?
 
-- **Find highlights.** Paste a local file path or a supported link, such as YouTube or Twitch. Describe a moment to look for or let OneClip rank the candidates.
+- **Find highlights.** Upload a video, paste a YouTube or Twitch link, or enter a local file path. Describe a moment to look for or let OneClip rank the candidates.
 - **Edit on a timeline.** Rearrange shots, add B-roll, adjust framing and correct word-by-word captions.
 - **Export locally.** Render with FFmpeg or Remotion in 9:16, 4:5, 1:1, 16:9 or 4:3. Final MP4s go into `clips/`.
 
@@ -43,7 +43,7 @@ pnpm run doctor
 pnpm dev
 ```
 
-In **New project**, enter a file path or link, choose your clip length and aspect ratios, confirm you have permission to edit the source and click **Generate clips**. Review the results and choose **Export**.
+In **New project**, add your source, confirm you have permission to edit it and click **Generate and export clips**. The default Reel style creates up to three captioned vertical MP4s. Download the videos and optional SRT files from **Exports**. Turn off **Export HD videos automatically** to review the cuts first.
 
 ## What stays on my computer?
 

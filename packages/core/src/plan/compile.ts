@@ -97,7 +97,7 @@ export function heardAt(w: Range, cuts: Cut[]): Range[] {
   for (const c of cuts) {
     const a0 = c.audioFrom ?? c.start;
     const a1 = a0 + (c.end - c.start);
-    if (!c.muted && mid >= a0 && mid <= a1) {
+    if (!c.muted && mid >= a0 && mid < a1) {
       const sp = speedOf(c);
       out.push({ start: acc + (Math.max(w.start, a0) - a0) / sp, end: acc + (Math.min(w.end, a1) - a0) / sp });
     }
@@ -107,7 +107,7 @@ export function heardAt(w: Range, cuts: Cut[]): Range[] {
 }
 
 /** Group kept words into caption pages of up to `maxWords`, breaking at sentence ends. */
-export function buildCaptions(words: Word[], cuts: Cut[], emphasis: string[], maxWords = 4): Caption[] {
+export function buildCaptions(words: Word[], cuts: Cut[], emphasis: string[], maxWords = 4, reel = false): Caption[] {
   const emph = new Set(emphasis.map((e) => e.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "")));
   // Captions follow what is heard: a word belongs to the cut whose sound holds its midpoint.
   const mapped = words
@@ -116,13 +116,33 @@ export function buildCaptions(words: Word[], cuts: Cut[], emphasis: string[], ma
       const em = emph.has(text.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ""));
       return heardAt(w, cuts).map((r) => ({ text, start: r.start, end: Math.max(r.end, r.start + 0.05), emphasis: em }));
     })
+    .filter((w) => w.text)
     .sort((a, b) => a.start - b.start);
   const pages: Caption[] = [];
+  const duration = totalDuration(cuts);
   let cur: Caption["words"] = [];
+  // Whisper sometimes tokenizes a single compound as "to", "-do". Do not flash the suffix by itself.
+  const tokens: Caption["words"] = [];
   for (const w of mapped) {
+    const prev = tokens.at(-1);
+    if (reel && prev && /^[-’']\p{L}/u.test(w.text) && w.start - prev.end < 0.1) {
+      prev.text += w.text;
+      prev.end = w.end;
+      prev.emphasis ||= w.emphasis;
+    } else tokens.push(w);
+  }
+  for (const [i, w] of tokens.entries()) {
     cur.push(w);
-    if (cur.length >= maxWords || /[.!?,]$/.test(w.text)) {
-      pages.push({ start: (cur[0] as Caption["words"][number]).start, end: w.end, words: cur });
+    const start = cur[0]!.start;
+    const next = tokens[i + 1];
+    // Allow one extra word for rapid speech. A pause or punctuation always wins.
+    const finish = reel
+      ? !next || next.start - w.end >= 0.3 - 1e-6 || /[.!?,;:。！？、，]["'”’)]?$/u.test(w.text) ||
+        cur.length >= 3 || (cur.length >= 2 && w.end - start >= 0.35 - 1e-6)
+      : cur.length >= maxWords || /[.!?,]$/.test(w.text);
+    if (finish) {
+      const end = reel ? Math.min(next?.start ?? Infinity, Math.max(w.end, start + 0.35), duration) : w.end;
+      if (end > start) pages.push({ start, end, words: cur });
       cur = [];
     }
   }
@@ -262,7 +282,7 @@ export function compilePlan(
     title: draft.title.trim() || candidate.openingText.slice(0, 80),
     cuts,
     ...(bed ? { bed } : {}),
-    captions: buildCaptions(mix ? captionWords : captionWords.filter((w) => w.end > bounds.start && w.start < bounds.end), cuts, draft.emphasis),
+    captions: buildCaptions(mix ? captionWords : captionWords.filter((w) => w.end > bounds.start && w.start < bounds.end), cuts, draft.emphasis, 4, draft.captionPreset === "reel"),
     zoomEvents,
     audio: { normalize: true, targetLufs: -14 },
     outputDuration,

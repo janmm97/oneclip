@@ -19,7 +19,7 @@ export default async function Home() {
     <div className="mx-auto grid max-w-[78rem] items-start gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(19rem,1fr)] lg:gap-12 lg:pt-4">
       <section className="min-w-0">
         <h1 className="text-4xl font-semibold tracking-tight">New project</h1>
-        <p className="mt-2 text-sm text-muted">Find highlights, arrange shots and fine-tune captions in the editor.</p>
+        <p className="mt-2 text-sm text-muted">Turn a YouTube video, Twitch stream or upload into captioned reels.</p>
         <NewProject />
       </section>
       <aside id="projects" aria-labelledby="recent" className="lg:sticky min-w-0 lg:top-6 lg:self-start">
