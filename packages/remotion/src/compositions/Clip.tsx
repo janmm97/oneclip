@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties } from "react";
 import { AbsoluteFill, Audio, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
+import { reelTitle } from "@oneclip/core/browser";
 import { captionFit, captionWidth, CAPTION_STYLES, frameOf, HOOK_COLOR, hookTitle, isAmount, MONEY_COLOR, panesOf, shownCaptions, type EditPlan } from "@oneclip/core/browser";
 
 export interface ClipProps {
@@ -30,16 +31,16 @@ export function zoomAt(t: number, plan: EditPlan): number {
   return s;
 }
 
-/** Same timing as the FFmpeg path: a cut lasts (end - start) / speed. */
-const cutFrames = (c: EditPlan["cuts"][number], fps: number) => Math.max(1, Math.round(((c.end - c.start) / (c.speed ?? 1)) * fps));
-
 function Footage({ plan, src }: ClipProps) {
   const { fps } = useVideoConfig();
   let from = 0;
+  let seconds = 0;
   return (
     <>
       {plan.cuts.map((c, i) => {
-        const frames = cutFrames(c, fps);
+        // Round absolute endpoints, so fractional-frame errors cannot build up over many edits.
+        seconds += (c.end - c.start) / (c.speed ?? 1);
+        const frames = Math.max(1, Math.round(seconds * fps) - from);
         const f = frameOf(c, plan);
         const rate = c.speed ?? 1;
         const trim = Math.round(c.start * fps);
@@ -106,7 +107,7 @@ function Captions({ plan, boxed }: { plan: EditPlan; boxed?: boolean }) {
   if (y === undefined) return null;
   const keywords = plan.editing.captionPreset === "keywords";
   const enter = keywords && page ? interpolate(t - page.start, [0, 0.09], [0.75, 1], { extrapolateRight: "clamp" }) : 1;
-  const size = Math.round(height * st.size * 0.85 * (st.still && page ? captionFit(plan, page.words.map((w) => w.text)) : 1));
+  const size = Math.round(height * st.size * 0.85 * ((st.still || plan.editing.captionPreset === "reel") && page ? captionFit(plan, page.words.map((w) => w.text)) : 1));
   return (
     // Centred on `y` of the frame height (a %-padding would be % of the width and put captions over faces).
     <AbsoluteFill>
@@ -194,6 +195,7 @@ export function Clip(props: ClipProps) {
   const { fps, durationInFrames } = useVideoConfig();
   const t = frame / fps;
   const scale = zoomAt(t, plan);
+  const reel = reelTitle(plan);
   const end = durationInFrames / fps;
   const fade = plan.editing.transitionPreset === "fade" || plan.template === "storytelling-short";
   const opacity = fade ? interpolate(t, [0, 0.35, end - 0.35, end], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 1;
@@ -214,7 +216,12 @@ export function Clip(props: ClipProps) {
         <AbsoluteFill style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.65) 100%)" }} />
       )}
       {plan.template === "educational-short" && <Progress />}
-      {!CAPTION_STYLES[plan.editing.captionPreset].still && <Title text={plan.title} until={plan.template === "educational-short" ? end : 2.5} />}
+      {reel && t < reel.until && (
+        <div style={{ position: "absolute", top: reel.y * plan.output.height, transform: "translateY(-50%)", left: "8%", width: "84%", textAlign: "center",
+          color: "white", font: '900 ' + reel.size + 'px "Arial Black", Arial, sans-serif', WebkitTextStroke: "5px black", paintOrder: "stroke fill",
+          opacity: Math.min(1, (reel.until - t) / 0.12) }}>{reel.title}</div>
+      )}
+      {plan.editing.captionPreset !== "reel" && !CAPTION_STYLES[plan.editing.captionPreset].still && <Title text={plan.title} until={plan.template === "educational-short" ? end : 2.5} />}
       <Captions plan={plan} boxed={plan.template === "educational-short"} />
     </AbsoluteFill>
   );

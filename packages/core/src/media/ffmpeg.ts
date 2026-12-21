@@ -7,6 +7,7 @@ export interface MediaInfo {
   fps: number;
   hasAudio: boolean;
   videoCodec: string;
+  hdrTransfer?: "smpte2084" | "arib-std-b67";
   audioCodec?: string;
   videoDuration?: number;
   audioDuration?: number;
@@ -24,7 +25,7 @@ function fpsOf(rate: string | undefined): number {
 
 interface ProbeJson {
   format?: { duration?: string };
-  streams?: { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; duration?: string; side_data_list?: { rotation?: number }[]; disposition?: { attached_pic?: number } }[];
+  streams?: { codec_type?: string; codec_name?: string; color_transfer?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; duration?: string; side_data_list?: { rotation?: number }[]; disposition?: { attached_pic?: number } }[];
 }
 
 export function parseProbe(j: ProbeJson): MediaInfo {
@@ -40,14 +41,16 @@ export function parseProbe(j: ProbeJson): MediaInfo {
     fps: fpsOf(v.avg_frame_rate) || fpsOf(v.r_frame_rate),
     hasAudio: Boolean(a),
     videoCodec: v.codec_name ?? "unknown",
+    ...(v.color_transfer === "smpte2084" || v.color_transfer === "arib-std-b67" ? { hdrTransfer: v.color_transfer } : {}),
     audioCodec: a?.codec_name,
     videoDuration: v.duration ? Number(v.duration) : undefined,
     audioDuration: a?.duration ? Number(a.duration) : undefined,
   };
 }
 
-export async function probe(ffprobe: string, path: string): Promise<MediaInfo> {
-  const r = await runProcess(ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], { timeoutMs: 60_000 });
+export async function probe(ffprobe: string, path: string, uploaded = false): Promise<MediaInfo> {
+  const limits = uploaded ? ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi"] : [];
+  const r = await runProcess(ffprobe, ["-v", "error", ...limits, "-print_format", "json", "-show_format", "-show_streams", path], { timeoutMs: 60_000 });
   if (r.code !== 0) throw new Error(`FFprobe could not read the file: ${r.stderr.trim().slice(-300)}`);
   return parseProbe(JSON.parse(r.stdout) as ProbeJson);
 }

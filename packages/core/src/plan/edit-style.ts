@@ -7,11 +7,12 @@ import type { EditPlan, PlanDraft } from "./schema.ts";
 /**
  * How a finished short is edited, modelled on what each kind of channel posts:
  * - `classic`: OneClip's own look, up to the planner;
+ * - `reel`: phrase cuts, short highlighted captions, an opening hook and measured punch-ins;
  * - `streamer`: facecam on top, game below, short white captions on the seam, the cam goes in every few seconds;
  * - `irl`: long takes, no captions, a hard punch-in now and then, and a close-up on the last reaction;
  * - `general`: a wide/close change about every second and only the key words on screen.
  */
-export const EDIT_STYLES = ["auto", "classic", "streamer", "irl", "general"] as const;
+export const EDIT_STYLES = ["auto", "classic", "streamer", "irl", "general", "reel"] as const;
 export type EditStyle = Exclude<(typeof EDIT_STYLES)[number], "auto">;
 
 /** `auto` follows the kind of video. Talking, music and film keep the classic edit. */
@@ -23,10 +24,10 @@ export function styleFor(setting: (typeof EDIT_STYLES)[number], content?: Conten
 }
 
 /** Seconds between framing changes; the next one lands on the first good beat within 1.7× that. */
-const GAP = { streamer: 3, irl: 8, general: 1.2 };
+const GAP = { streamer: 3, irl: 8, general: 1.2, reel: 4 };
 /** Shots in one clip, at most: a faster rhythm slows down on a long clip. */
 const MAX_SHOTS = 60;
-const CAPTIONS = { streamer: "streamer", irl: "none", general: "keywords" } as const;
+const CAPTIONS = { streamer: "streamer", irl: "none", general: "keywords", reel: "reel" } as const;
 /** Long words that carry no meaning on their own. */
 const FILLER = /^(because|something|everything|anything|someone|everyone|actually|literally|basically|probably|through|another|already)$/i;
 
@@ -52,13 +53,13 @@ export function styleDraft(draft: PlanDraft, style: EditStyle, words: Word[], cl
     ...draft,
     // The plain template: the others add a vignette, a progress bar or boxed captions.
     template: "podcast-short",
-    layout: "crop-center",
-    captionPreset: translated ? "streamer" : CAPTIONS[style],
+    layout: style === "reel" ? draft.layout : "crop-center",
+    captionPreset: translated && style !== "reel" ? "streamer" : CAPTIONS[style],
     transitionPreset: "none",
     zoomIntensity: 0,
     zoomAt: [],
     removeSilences: style === "irl" ? false : draft.removeSilences,
-    emphasis: style === "general" ? keyWords(draft.emphasis, words, clip) : draft.emphasis,
+    emphasis: style === "general" || style === "reel" ? keyWords(draft.emphasis, words, clip) : draft.emphasis,
   };
 }
 
@@ -69,7 +70,7 @@ export function styleDraft(draft: PlanDraft, style: EditStyle, words: Word[], cl
  */
 export function punchIn(plan: EditPlan, style: EditStyle, words: Word[]): EditPlan {
   const end = plan.outputDuration;
-  if (style === "classic" || end < 4) return plan;
+  if (style === "classic" || end < 4 || plan.cuts.length >= MAX_SHOTS) return plan;
   const joins: number[] = [];
   let at = 0;
   for (const c of plan.cuts.slice(0, -1)) joins.push((at += (c.end - c.start) / (c.speed ?? 1)));

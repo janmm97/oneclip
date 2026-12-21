@@ -110,18 +110,16 @@ export function cutStarts(plan: EditPlan): number[] {
   });
 }
 
-/** Which frames to look at: every 2 s, just after every cut (where framing goes wrong) and the last frame. At most `max`. */
+/** Sample both sides of each splice, the opening and ending, and the body. Keep the endpoints under the frame budget. */
 export function reviewTimes(plan: EditPlan, max = 40): number[] {
   const d = plan.outputDuration;
-  const ts = [0.2, ...cutStarts(plan).slice(1).map((s) => s + 0.2)];
-  for (let t = 2; t < d - 0.3; t += 2) ts.push(t);
-  ts.push(Math.max(0, d - 0.15));
-  const sorted = [...new Set(ts.map((t) => Math.round(Math.min(t, d - 0.05) * 100) / 100))].sort((a, b) => a - b);
-  const kept: number[] = [];
-  for (const t of sorted) if (!kept.length || t - (kept[kept.length - 1] as number) >= 0.4) kept.push(t);
-  if (kept.length <= max) return kept;
-  const step = kept.length / max;
-  return Array.from({ length: max }, (_, i) => kept[Math.floor(i * step)] as number);
+  const ts = [0, Math.max(0, d - 0.1)];
+  for (const s of cutStarts(plan).slice(1)) ts.push(s - 0.1, s + 0.1);
+  for (let t = 1; t < d; t += 2) if (ts.every((v) => Math.abs(v - t) >= 0.35)) ts.push(t);
+  const sorted = [...new Set(ts.map((t) => Math.round(Math.max(0, Math.min(t, d - 0.05)) * 100) / 100))].sort((a, b) => a - b);
+  if (sorted.length <= max) return sorted;
+  if (max < 2) return sorted.slice(0, Math.max(0, max));
+  return Array.from({ length: max }, (_, i) => sorted[Math.round(i * (sorted.length - 1) / (max - 1))]!);
 }
 
 /** A face touching the left or right edge of the finished frame is cut off. Pure. */

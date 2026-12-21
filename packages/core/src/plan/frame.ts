@@ -15,7 +15,7 @@ export function frameOf(cut: Cut, plan: EditPlan): Required<Pick<Frame, "mode">>
   if (cut.frame) return cut.frame;
   if (plan.editing.layout === "blur-background") return { mode: "fit" };
   const x = CROP_X[cut.cropMode ?? plan.editing.cropMode];
-  return cut.close ? { mode: "crop", x, y: SPLIT_Y, zoom: CLOSE_ZOOM } : { mode: "crop", x };
+  return cut.close ? { mode: "crop", x, y: SPLIT_Y, zoom: plan.editing.captionPreset === "reel" ? 1.14 : CLOSE_ZOOM } : { mode: "crop", x };
 }
 
 interface Size {

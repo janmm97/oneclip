@@ -2,8 +2,8 @@ import { basename } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { schema } from "@oneclip/core";
 import { ZipArchive } from "archiver";
-import { and, eq } from "drizzle-orm";
-import { app, guard, isId, json } from "@/lib/server";
+import { and, desc, eq } from "drizzle-orm";
+import { app, guard, isId, json, subtitlesPath } from "@/lib/server";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,6 +17,7 @@ export async function GET(req: Request, { params }: Ctx) {
     .db.select()
     .from(schema.renders)
     .where(and(eq(schema.renders.projectId, id), eq(schema.renders.status, "done"), eq(schema.renders.quality, "final")))
+    .orderBy(desc(schema.renders.createdAt))
     .all();
   if (!rows.length) return json({ error: "No final renders yet." }, 404);
   const zip = new ZipArchive({ store: true });
@@ -29,6 +30,8 @@ export async function GET(req: Request, { params }: Ctx) {
     if (seen.has(name)) continue;
     seen.add(name);
     zip.file(r.path, { name });
+    const subs = subtitlesPath(id, r.id);
+    if (subs) zip.file(subs, { name: name.replace(/\.mp4$/i, ".srt") });
   }
   void zip.finalize();
   return new Response(Readable.toWeb(out) as ReadableStream, {

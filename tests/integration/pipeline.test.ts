@@ -3,11 +3,12 @@
 // MOCKS (labelled): the transcriber returns a fixed synthetic transcript, and
 // the One client returns hand-written Jev answers instead of calling TypeSafe.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as sources from "../../packages/core/src/media/source.ts";
 import {
   claimNext,
   type ClipCandidate,
@@ -27,6 +28,7 @@ import {
   runJob,
   schema,
   TemplatePlanner,
+  uploadProject,
   type Transcript,
   type TranscriptionProvider,
   WEIGHTS,
@@ -126,6 +128,37 @@ describe.skipIf(!hasFfmpeg)("pipeline (integration, mocked transcriber and Jev)"
   });
 
   let projectId = "";
+  it("rejects incomplete, unauthorized and disguised uploads without leaving project files", async () => {
+    const upload = (authorized: string, size: string) => uploadProject(deps, new Request("http://localhost/api/projects/upload", {
+      method: "POST", body: "test", headers: { "content-length": size, "x-oneclip-name": "fake.mp4", "x-oneclip-authorized": authorized },
+    }));
+    const before = readdirSync(cfg.projectsDir);
+    await expect(upload("false", "4")).rejects.toThrow(/permission/);
+    await expect(upload("true", "3")).rejects.toThrow(/exceeds/);
+    await expect(upload("true", "5")).rejects.toThrow(/interrupted/);
+    await expect(upload("true", "4")).rejects.toThrow(/Cannot read/);
+    expect(readdirSync(cfg.projectsDir)).toEqual(before);
+  });
+
+  it("streams a short upload and automatically queues one final reel per selected shape", async () => {
+    const db = openDb(":memory:");
+    const file = readFileSync(video);
+    const { projectId: id } = await uploadProject({ db, cfg }, new Request("http://localhost/api/projects/upload", {
+      method: "POST", body: new Uint8Array(file), headers: {
+        "content-length": String(file.length), "x-oneclip-name": encodeURIComponent("../../Talk.mov"),
+        "x-oneclip-authorized": "true", "x-oneclip-settings": encodeURIComponent(JSON.stringify({
+          preset: "extended", autoExport: true, editStyle: "reel", ratios: ["9:16", "1:1"], renderer: "ffmpeg",
+        })),
+      },
+    }));
+    expect(await db.select().from(schema.projects).get()).toMatchObject({ title: "Talk.mov", sourcePath: join(cfg.projectsDir, id, "upload.mov") });
+    await runJob({ ...deps, db }, (await claimNext(db))!);
+    const jobs = await db.select().from(schema.jobs).all();
+    expect(jobs[0]?.error).toBeNull();
+    expect(jobs.filter((j) => j.kind === "render").map((j) => [j.ratio, j.quality, j.status]))
+      .toEqual([["9:16", "final", "queued"], ["1:1", "final", "queued"]]);
+  }, 120_000);
+
   it("analyzes: probe, audio, transcript, candidates, Jev ranking, plans", async () => {
     ({ projectId } = await createProject(deps, { sourcePath: video, authorized: true, settings: { preset: "quick", topN: 2, renderer: "ffmpeg" } }));
     const job = await claimNext(deps.db);
@@ -181,6 +214,7 @@ describe.skipIf(!hasFfmpeg)("pipeline (integration, mocked transcriber and Jev)"
     expect(dirname(r?.path ?? "")).toBe(folder);
     expect(basename(r?.path ?? "")).toMatch(/^01(-[\p{L}\p{N}-]+)?\.mp4$/u);
     expect(readdirSync(folder)).toContain(basename(r?.path ?? ""));
+    expect(readFileSync(join(cfg.projectsDir, projectId, "renders", r!.id + ".srt"), "utf8")).toContain(" --> ");
     // No agent in tests: the strict check still runs the FFmpeg and face checks and saves its report.
     expect(r?.qa).toMatchObject({ verdict: "checks-only", reviewer: "checks", passes: 1 });
     expect((r?.qa as { frames: number }).frames).toBeGreaterThan(0);
@@ -290,6 +324,24 @@ describe.skipIf(!hasFfmpeg)("pipeline (integration, mocked transcriber and Jev)"
     // Leave the real download to the end-to-end run; drop the queued job.
     await deps.db.delete(schema.jobs).where(eq(schema.jobs.projectId, id));
   });
+
+  it.each(["https://youtu.be/icXUkIfZxyg", "https://clips.twitch.tv/ExampleClip"])("takes %s through analysis to the HD export queue with a fixture download", async (link) => {
+    const db = openDb(":memory:");
+    const downloader = vi.spyOn(sources, "downloadSource").mockResolvedValue({
+      path: video, title: "Test talk", url: link, uploader: "demo", site: "fixture", id: "test",
+    });
+    try {
+      const d = { ...deps, db };
+      await createProject(d, { sourcePath: link, authorized: true, settings: { editStyle: "reel", preset: "quick", topN: 1, autoExport: true } });
+      await runJob(d, (await claimNext(db))!);
+      expect(downloader.mock.calls[0]?.[1]).toBe(link);
+      expect((await db.select().from(schema.projects).get())?.error).toBeNull();
+      expect((await db.select().from(schema.clips).get())?.plan).toMatchObject({ editing: { captionPreset: "reel" } });
+      expect(await claimNext(db)).toMatchObject({ kind: "render", quality: "final", ratio: "9:16" });
+    } finally {
+      downloader.mockRestore();
+    }
+  }, 120_000);
 
   it("turns a podcast MP3 into a cover-art video and analyzes it", async () => {
     const mp3 = join(dir, "episode.mp3");

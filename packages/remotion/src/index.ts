@@ -1,16 +1,16 @@
 /**
  * Remotion renderer for OneClip. Bundles the compositions once per process,
  * serves the user's source video from a one-file 127.0.0.1 server with a
- * random path, renders H.264/AAC, then normalises loudness with FFmpeg
+ * random path, renders H.264, then mixes the original audio with FFmpeg
  * (video stream copied). Remotion has its own licence: see README "Remotion licence".
  */
 import { randomBytes } from "node:crypto";
-import { createReadStream, renameSync, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { config, runProcess, type RenderJob, type VideoRenderer } from "@oneclip/core";
+import { buildFilterGraph, config, graphArgs, inputWindows, runProcess, type RenderJob, type VideoRenderer } from "@oneclip/core";
 import { COMPOSITION_ID, type ClipProps } from "./compositions/index.tsx";
 
 export { COMPOSITION_ID, planVideoConfig } from "./compositions/index.tsx";
@@ -92,35 +92,32 @@ export class RemotionRenderer implements VideoRenderer {
         composition,
         serveUrl,
         codec: "h264",
-        audioCodec: "aac",
+        muted: true,
         crf: final ? 20 : 28,
         x264Preset: final ? "medium" : "veryfast",
-        audioBitrate: final ? "160k" : "96k",
         pixelFormat: "yuv420p",
         outputLocation: raw,
         inputProps,
         overwrite: true,
-        enforceAudioTrack: true,
         onProgress: ({ progress }) => job.onProgress?.(Math.min(0.95, progress * 0.95)),
       });
     } finally {
       await Promise.all([file, ...assets.values()].map((server) => server.close()));
     }
-    if (!job.plan.audio.normalize) {
-      renameSync(raw, job.outPath);
-      job.onProgress?.(1);
-      return;
-    }
+    // Mix original audio once, at sample precision, with the same splice fades as FFmpeg exports.
+    const windows = inputWindows(job.plan);
+    const graph = buildFilterGraph(job.plan, windows, undefined, { audioOnly: true });
     const r = await runProcess(
       config().ffmpeg,
       [
-        "-y", "-hide_banner", "-v", "error", "-i", raw,
+        "-y", "-hide_banner", "-v", "error",
+        ...windows.flatMap((w) => ["-ss", w.start.toFixed(3), "-t", (w.end - w.start).toFixed(3), "-i", job.sourcePath]),
+        "-i", raw, ...graphArgs(graph, job.workDir), "-map", windows.length + ":v", "-map", "[aout]",
         "-c:v", "copy",
-        "-af", `loudnorm=I=${job.plan.audio.targetLufs}:TP=-1.5:LRA=11,aresample=48000`,
         "-c:a", "aac", "-b:a", final ? "160k" : "96k",
         "-movflags", "+faststart", job.outPath,
       ],
-      { timeoutMs: 20 * 60_000 },
+      { cwd: job.workDir, timeoutMs: 20 * 60_000 },
     );
     if (r.code !== 0) throw new Error(`Loudness pass failed: ${r.stderr.trim().slice(-400)}`);
     job.onProgress?.(1);

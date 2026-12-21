@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button, Field, Input, Segmented, Select } from "@/components/ui";
 import { cn, fmtTime } from "@/lib/utils";
 
-const PRESET_NAMES: Record<(typeof CAPTION_PRESETS)[number], string> = { "bold-pop": "Bold pop", clean: "Clean", karaoke: "Karaoke", streamer: "Streamer", keywords: "Key words only", none: "No captions" };
+const PRESET_NAMES: Record<(typeof CAPTION_PRESETS)[number], string> = { "bold-pop": "Bold pop", clean: "Clean", karaoke: "Karaoke", streamer: "Streamer", keywords: "Key words only", none: "No captions", reel: "Reel" };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function Slider({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void }) {

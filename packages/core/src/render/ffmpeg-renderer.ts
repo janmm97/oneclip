@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { frameOf, panesOf } from "../plan/frame.ts";
 import type { EditPlan } from "../plan/schema.ts";
 import { runProcess } from "../proc.ts";
-import { buildAss, hookTitle, shownCaptions } from "./ass.ts";
+import { buildAss, hookTitle, reelTitle, shownCaptions } from "./ass.ts";
 import type { RenderJob, VideoRenderer } from "./types.ts";
 
 const f = (n: number) => n.toFixed(3);
@@ -58,7 +58,7 @@ const windowOf = (windows: Range[], start: number, end: number) => {
  * fields and numbers: no text from a transcript or agent ever reaches it
  * (captions go through an .ass file). Input `i` is source window `windows[i]`.
  */
-export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?: string): string {
+export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?: string, options: { hdr?: boolean; audioOnly?: boolean } = {}): string {
   const { width: W, height: H, fps } = plan.output;
   const parts: string[] = [];
   const AF = "aformat=sample_rates=48000:channel_layouts=stereo";
@@ -83,16 +83,17 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
   windows.forEach((_, w) => {
     const v = vUse[w] as string[];
     const a = aUse[w] as string[];
-    if (v.length) parts.push(`[${w}:v]split=${v.length}${v.map((l) => `[${l}]`).join("")}`);
+    if (v.length && !options.audioOnly) parts.push(`[${w}:v]split=${v.length}${v.map((l) => `[${l}]`).join("")}`);
     if (a.length) parts.push(`[${w}:a]asplit=${a.length}${a.map((l) => `[${l}]`).join("")}`);
   });
 
   plan.cuts.forEach((c, i) => {
+    if (options.audioOnly) return;
     const off = (windows[vIn[i] as number] as Range).start;
     const sp = c.speed ?? 1;
-    const len = c.end - c.start;
     const v = [`trim=start=${f(c.start - off)}:end=${f(c.end - off)}`, sp === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${f(sp)}`];
     v.push(`fps=${fps}`);
+    if (options.hdr) v.push("zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709", "tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p");
     // Every shot is framed on its own: crop on its subject, fit the whole shot over a blurred copy, or split.
     const fr = frameOf(c, plan);
     if (fr.mode === "crop") {
@@ -121,6 +122,18 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
         `[sto${i}][sbo${i}]vstack,setsar=1[v${i}]`,
       );
     }
+  });
+
+  // Camera changes can split a single utterance. Fade only where the source sound actually jumps.
+  const continuous = (i: number) => {
+    const a = plan.cuts[i - 1];
+    const b = plan.cuts[i];
+    return a && b && !a.muted && !b.muted && (a.speed ?? 1) === (b.speed ?? 1) &&
+      (a.volume ?? 1) === (b.volume ?? 1) && Math.abs((a.audioFrom ?? a.start) + a.end - a.start - (b.audioFrom ?? b.start)) < 0.001;
+  };
+  plan.cuts.forEach((c, i) => {
+    const sp = c.speed ?? 1;
+    const len = c.end - c.start;
     if (c.muted) {
       parts.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${f(len / sp)}[a${i}]`);
     } else {
@@ -129,15 +142,45 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
       if (sp !== 1) a.push(`atempo=${f(sp)}`);
       if (c.volume !== undefined && c.volume !== 1) a.push(`volume=${f(c.volume)}`);
       a.push(AF);
+      const duration = len / sp;
+      const fade = Math.min(0.03, duration / 2);
+      if (!continuous(i)) a.push("afade=t=in:st=0:d=" + f(fade));
+      if (!continuous(i + 1)) a.push("afade=t=out:st=" + f(duration - fade) + ":d=" + f(fade));
       parts.push(`[as${i}]${a.join(",")}[a${i}]`);
     }
   });
   const n = plan.cuts.length;
-  parts.push(`${plan.cuts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${n}:v=1:a=1[vc][ac]`);
+  const D = plan.outputDuration;
+  if (options.audioOnly) {
+    parts.push(plan.cuts.map((_, i) => "[a" + i + "]").join("") + "concat=n=" + n + ":v=0:a=1[ac]");
+  } else {
+    parts.push(`${plan.cuts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${n}:v=1:a=1[vc][ac]`);
 
+    parts.push(...pictureOverlays(plan, windows.length, captionsFile));
+  }
+  let chain = "[ac]";
+  if (plan.bed) {
+    const b = plan.bed;
+    const off = (windows[bedIn] as Range).start;
+    const speaking = b.duckUnder.map((r) => `between(t,${f(r.start)},${f(r.end)})`).join("+");
+    const gain = speaking && b.duck < 1 ? `volume='if(gt(${speaking},0),${f(b.volume * b.duck)},${f(b.volume)})':eval=frame` : `volume=${f(b.volume)}`;
+    parts.push(`[bs]atrim=start=${f(b.start - off)}:end=${f(b.end - off)},asetpts=PTS-STARTPTS,${AF},${gain}[bed]`, `[ac][bed]amix=inputs=2:duration=first:normalize=0[am]`);
+    chain = "[am]";
+  }
+  const af: string[] = [];
+  if (plan.audio.normalize) af.push(`loudnorm=I=${plan.audio.targetLufs}:TP=-1.5:LRA=11`);
+  if (plan.editing.transitionPreset === "fade" && D > 1) af.push(`afade=t=in:st=0:d=0.2`, `afade=t=out:st=${f(D - 0.3)}:d=0.3`);
+  af.push("aresample=48000");
+  parts.push(`${chain}${af.join(",")}[aout]`);
+  return parts.join(";");
+}
+
+function pictureOverlays(plan: EditPlan, windowCount: number, captionsFile?: string) {
+  const { width: W, height: H, fps } = plan.output;
+  const parts: string[] = [];
   let chain = "[vc]";
   for (const [i, item] of (plan.broll ?? []).entries()) {
-    const input = windows.length + i;
+    const input = windowCount + i;
     parts.push(`[${input}:v]fps=${fps},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,setpts=PTS-STARTPTS+${f(item.at)}/TB[br${i}]`);
     parts.push(`${chain}[br${i}]overlay=eof_action=pass:enable='gte(t,${f(item.at)})*lt(t,${f(item.at + item.duration)})'[mix${i}]`);
     chain = `[mix${i}]`;
@@ -154,21 +197,7 @@ export function buildFilterGraph(plan: EditPlan, windows: Range[], captionsFile?
   filters.push("setsar=1", "format=yuv420p");
   parts.push(`${chain}${filters.join(",")}[vout]`);
 
-  chain = "[ac]";
-  if (plan.bed) {
-    const b = plan.bed;
-    const off = (windows[bedIn] as Range).start;
-    const speaking = b.duckUnder.map((r) => `between(t,${f(r.start)},${f(r.end)})`).join("+");
-    const gain = speaking && b.duck < 1 ? `volume='if(gt(${speaking},0),${f(b.volume * b.duck)},${f(b.volume)})':eval=frame` : `volume=${f(b.volume)}`;
-    parts.push(`[bs]atrim=start=${f(b.start - off)}:end=${f(b.end - off)},asetpts=PTS-STARTPTS,${AF},${gain}[bed]`, `[ac][bed]amix=inputs=2:duration=first:normalize=0[am]`);
-    chain = "[am]";
-  }
-  const af: string[] = [];
-  if (plan.audio.normalize) af.push(`loudnorm=I=${plan.audio.targetLufs}:TP=-1.5:LRA=11`);
-  if (plan.editing.transitionPreset === "fade" && D > 1) af.push(`afade=t=in:st=0:d=0.2`, `afade=t=out:st=${f(D - 0.3)}:d=0.3`);
-  af.push("aresample=48000");
-  parts.push(`${chain}${af.join(",")}[aout]`);
-  return parts.join(";");
+  return parts;
 }
 
 /** FFmpeg-only renderer: no Node bundling, no browser. Always available when FFmpeg is. */
@@ -190,7 +219,7 @@ export class FfmpegRenderer implements VideoRenderer {
     const { plan } = job;
     writeFileSync(join(job.workDir, "captions.ass"), buildAss(plan), "utf8");
     const windows = inputWindows(plan);
-    const graph = buildFilterGraph(plan, windows, shownCaptions(plan).length || hookTitle(plan) ? "captions.ass" : undefined);
+    const graph = buildFilterGraph(plan, windows, shownCaptions(plan).length || hookTitle(plan) || reelTitle(plan) ? "captions.ass" : undefined, { hdr: !!job.source.hdrTransfer });
     const final = job.quality === "final";
     const args = [
       "-y", "-hide_banner", "-v", "error", "-stats",
@@ -201,6 +230,7 @@ export class FfmpegRenderer implements VideoRenderer {
       "-map", "[vout]", "-map", "[aout]",
       "-c:v", "libx264", "-preset", final ? "medium" : "veryfast", "-crf", final ? "20" : "28",
       "-r", String(plan.output.fps),
+      ...(job.source.hdrTransfer ? ["-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709"] : []),
       "-c:a", "aac", "-b:a", final ? "160k" : "96k", "-ar", "48000",
       "-movflags", "+faststart",
       "-t", f(plan.outputDuration),

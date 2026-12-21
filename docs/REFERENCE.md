@@ -5,7 +5,11 @@
 ## Using the app
 
 1. **Setup** shows the same checks as `pnpm run doctor` and explains how to resolve problems. “Test the clip judge” sends one small request.
-2. **New project.** Paste a video or podcast link or the full path to a local media file and confirm that you have permission to edit it. Use the built-in editor or choose **CLI agent** and a model. Pick a clip length, count and aspect ratios. Open **Editing, captions & AI** to choose the renderer and caption language.
+2. **New project.** Paste a video or podcast link, enter a full local file path, or upload an MP4, MOV, M4V, WebM, MKV or AVI up to 8 GiB. OneClip saves uploads in the local project folder. Confirm that you have permission to edit the source. Use the built-in editor or choose **CLI agent** and a model.
+
+   The web defaults select up to three 20–40 second highlights and queue 9:16 HD exports after editing. Short sources and edits with pauses removed can produce shorter clips. Turn off **Export HD videos automatically** to review the cuts first. Open **Editing, captions & AI** to change the style, renderer and caption language.
+
+   Reel mode adapts the [video-use workflow](https://github.com/browser-use/video-use/tree/43cfc566833548093455c9d4a46bd69913b7e552) to OneClip's local Whisper transcription and validated edit plans. The optional CLI editor receives timed phrases, available scene descriptions, and audio and motion measurements. Automatic speech edits keep complete phrases, leave padding around words and shorten long pauses. Reel captions highlight one to three words at a time and can show a separate opening headline.
 
    **What should the AI clip?** Describe a topic, quote, timestamp or event in up to 1,000 characters. For example, “Find the winning play around 12:30 and keep the team’s reaction. Skip the lobby.” OneClip searches the transcript and available scene descriptions, scores candidates against your request and may return fewer clips if few match. Leave the box empty for automatic highlights.
 
@@ -27,7 +31,7 @@
    - Try “Move shot 2 before shot 1” or “Move captions to the top”. The configured agent gets the current timeline. Built-in rules handle common requests when no agent is available.
    - **Export** renders the selected clip in the project’s aspect ratios. **Export all** renders all ranked clips. Ratings stay on your machine and feed `pnpm eval:hooks --feedback`.
    - Open **B-roll** in the library. Use **Browse videos** to import MP4, MOV, M4V, WebM or MKV files. Preview the imported copy and click **Add**, or click a project shot to use that instead. Each cutaway starts at the playhead and covers the picture while the main audio and captions continue. Select a B-roll block to change its timeline start, source offset and duration. B-roll uses absolute timeline positions. Trimming adjusts it and removes anything outside the clip. Each import accepts up to 512 MB and retains the first ten minutes. Removing a block keeps the project copy available for reuse.
-5. **Exports** plays every finished MP4, with a download link for each and "Download all (zip)".
+5. **Exports** plays every finished MP4. Review any **Needs a look** warnings before posting. Download MP4 and optional SRT files individually or together with **Download all**. The SRT follows the final timeline.
 
 6. **Delete project.** Click the trash icon next to a project or in the editor and confirm its title. This permanently removes the project’s working folder, B-roll copies, exports, pending jobs, clips, feedback and associated database records. A running job must finish first. Original files outside OneClip and caches shared with other projects remain available.
 
@@ -182,7 +186,7 @@ Setup and the Claude Code session hook also run the installer. Set `ONECLIP_SKIP
 
 ## Rendering
 
-- **Remotion** (default): animated word-by-word captions, title card and the three templates, rendered headless with Chrome Headless Shell (downloaded once, ~131 MB). Measured: about 107 s for a 46 s clip at 1080×1920 on CPU. `pnpm install` installs the Remotion packages OneClip needs; Remotion is free for individuals and companies of up to 3 people; larger companies need a [company licence](https://www.remotion.dev/license).
+- **Remotion** is the CLI default. It offers animated word-by-word captions, a title card and three templates. It uses Chrome Headless Shell (downloaded once, ~131 MB). Remotion is free for individuals and companies of up to three people. Larger companies need a [company licence](https://www.remotion.dev/license).
 - **FFmpeg**: faster and lighter. Captions are burned in with ASS/libass. Use it on slower machines or if Chrome can't be downloaded.
 
 **Face-safe captions.** Before each render OneClip looks at three frames of every shot with a small local face detector ([YuNet](https://huggingface.co/opencv/face_detection_yunet), MIT, 233 kB, downloaded once into `.oneclip/models/` and checked by SHA-256) and places each caption page in the lower third, or wherever is clear of the faces in that shot for the chosen frame shape. Measured on a 3-shot podcast clip: about 3–5 s on CPU. If the model can't be downloaded or a frame can't be read, captions keep the default lower-third spot.

@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
 import { clipFolder, config, type Db, ensureDirs, openDb, type QaReport, schema } from "@oneclip/core";
 import { asc, desc, eq } from "drizzle-orm";
 
@@ -40,6 +41,12 @@ export function errorText(e: unknown) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isId = (s: string) => UUID.test(s);
 
+export function subtitlesPath(projectId: string, renderId: string) {
+  if (!isId(projectId) || !isId(renderId)) return;
+  const path = join(app().cfg.projectsDir, projectId, "renders", renderId + ".srt");
+  if (existsSync(path)) return path;
+}
+
 /** Everything a project screen needs in one read. */
 export async function projectView(id: string) {
   const { db } = app();
@@ -63,7 +70,7 @@ export async function projectView(id: string) {
     project: { ...safeProject, settings, fileName: _s.split(/[\\/]/).pop() ?? "", clipsFolder },
     jobs,
     clips: clips.map((c) => ({ ...c, rating: ratings.get(c.id) ?? null })),
-    renders: renders.map(({ path: _p, thumbPath, qa, ...r }) => ({ ...r, qa: (qa ?? null) as QaReport | null, hasThumb: Boolean(thumbPath) })),
+    renders: renders.map(({ path: _p, thumbPath, qa, ...r }) => ({ ...r, qa: (qa ?? null) as QaReport | null, hasThumb: Boolean(thumbPath), hasSubtitles: !!subtitlesPath(id, r.id) })),
   };
 }
 
