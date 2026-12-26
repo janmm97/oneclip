@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_MODELS, CODEX_MODEL, OPENCODE_MODEL } from "../pipeline/settings.ts";
 import { runProcess } from "../proc.ts";
-import type { PlannerCfg } from "./planners.ts";
+import { openCodeServerArgs, type PlannerCfg } from "./planners.ts";
 
 export type CliModel = { id: string; label: string };
 
@@ -31,7 +31,7 @@ export async function discoverCliModels(agent: "claude-code" | "codex" | "openco
   const cwd = await mkdtemp(join(tmpdir(), "oneclip-models-"));
   try {
     const codex = agent === "codex";
-    const result = await runProcess(codex ? cfg.codexBin : cfg.opencodeBin, codex ? ["debug", "models"] : ["models"], { cwd, timeoutMs: 20_000 });
+    const result = await runProcess(codex ? cfg.codexBin : cfg.opencodeBin, codex ? ["debug", "models"] : ["models", ...(await openCodeServerArgs(cfg.opencodeBin))], { cwd, timeoutMs: 20_000 });
     if (result.code !== 0) throw new Error("Model discovery failed.");
     return codex ? codexModels(result.stdout) : openCodeModels(result.stdout);
   } finally {

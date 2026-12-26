@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Scene descriptions now come from the agent you run OneClip with. The "Scene vision" choice is gone from the web form: Claude Code (found as `CLAUDE_BIN`) looks at one frame per shot, 8 at a time, in print mode with no tools at all (the frames go in as images on stdin), with no MCP servers and no saved session. This sends one still frame per shot to Anthropic through your Claude Code and uses your Claude plan (about 1 call per 8 shots); `--vision off` keeps frames local. The LM Studio and OpenRouter vision options and their `ONECLIP_VISION_*` settings are removed. `pnpm clip --vision agent|off`; projects saved with `auto`, `local` or `openrouter` read as `agent`. Without Claude Code, the frames and contact sheets wait for your agent as before.
 
 ### Fixed
+- OpenCode 2.x plans and chat edits failed with "Agent not found" and fell back to the built-in editor when OpenCode's background service was running. OneClip now runs OpenCode 2.x with `--standalone`, and listing its models no longer leaves that service running. OpenCode 1.x runs as before.
 - Clip ratings now accept the project and candidate IDs produced by the analysis pipeline.
 - Setup prepares the same Whisper model that new projects use and validates model names before installing anything.
 - Updated transitive dependencies for ZIP exports and Remotion to address npm advisories.
