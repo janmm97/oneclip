@@ -243,6 +243,15 @@ export class ClaudeCodePlanner implements EditingPlanner {
   }
 }
 
+/**
+ * OpenCode 2.x sends work to a shared background service, which never sees OPENCODE_CONFIG_CONTENT and so has no locked-down
+ * agent. `--standalone` starts a private server that does. 1.x has no such service and exits on the unknown flag.
+ */
+export async function openCodeServerArgs(bin: string): Promise<string[]> {
+  const { stdout } = await runProcess(bin, ["--version"], { timeoutMs: 20_000 });
+  return Number(stdout.match(/\bv?(\d+)\.\d+\.\d+/)?.[1]) >= 2 ? ["--standalone"] : [];
+}
+
 /** OpenCode (`opencode run`). Prompt on stdin; the reply's first JSON object is the draft. */
 export class OpenCodePlanner implements EditingPlanner {
   get name() { return this.opts.model ? ("OpenCode · " + this.opts.model).slice(0, 60) : "OpenCode"; }
@@ -261,7 +270,7 @@ export class OpenCodePlanner implements EditingPlanner {
   }
 
   async plan(input: PlanInput): Promise<PlanDraft> {
-    const args = ["run", "--agent", OPENCODE_AGENT];
+    const args = ["run", ...(await openCodeServerArgs(this.bin)), "--agent", OPENCODE_AGENT];
     if (this.opts.model) args.push("--model", this.opts.model);
     const prompt = `${SYSTEM}\n\nJSON schema:\n${DRAFT_JSON_SCHEMA}\n\nCandidate:\n${JSON.stringify(agentPayload(input))}\n\nReply with the JSON object only.`;
     // The transcript is untrusted speech: run with every tool denied, in an empty folder, so an injected instruction can't act.

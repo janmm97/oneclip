@@ -147,7 +147,7 @@ The planner turns a ranked clip into an `EditPlan`: template, layout, crop, capt
 |---|---|
 | `openrouter` | One chat completion per clip through `one actions execute open-router …`, on cheap models with JSON output: `deepseek/deepseek-v4-flash`, then `tencent/hy4-flash`, then `openai/gpt-6-luna` if one is down (change them with `ONECLIP_OPENROUTER_MODELS`). No tools are sent, so the model can only return text |
 | `claude-code` | Runs `claude -p` with a JSON schema for the answer, all tools turned off, no MCP servers and no saved session |
-| `opencode` | Runs `opencode run` with the clip on stdin, every tool and permission denied and an empty working folder, and reads the first JSON object from the reply |
+| `opencode` | Runs `opencode run` (with `--standalone` on OpenCode 2.x, because its background service ignores OneClip’s settings) with the clip on stdin, every tool and permission denied and an empty working folder, and reads the first JSON object from the reply |
 | `template` | Deterministic rules, no AI, always available |
 | `codex` | Runs Codex in an isolated read-only session |
 | `auto` (CLI default) | OpenRouter via One, then Claude Code, Codex, OpenCode and finally template |

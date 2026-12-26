@@ -30,8 +30,8 @@ describe("CLI model catalogs", () => {
     expect(openCodeModels("warning: no connection\r\nprovider/org/name:free\r\nprovider/org/name:free\r\n")).toEqual([
       { id: "provider/org/name:free", label: "provider/org/name:free" },
     ]);
-    run.mockResolvedValueOnce({ code: 0, stdout: "one/model", stderr: "" })
-      .mockResolvedValueOnce({ code: 0, stdout: "two/model", stderr: "" });
+    const replies = ["one/model", "two/model"];
+    run.mockImplementation(async (_bin, args) => ({ code: 0, stdout: args[0] === "--version" ? "1.19.6" : replies.shift()!, stderr: "" }));
     expect((await discoverCliModels("opencode", cfg))[0]?.id).toBe("one/model");
     expect((await discoverCliModels("opencode", cfg))[0]?.id).toBe("two/model");
     expect(run).toHaveBeenCalledWith("my-opencode", ["models"], expect.anything());
@@ -41,6 +41,31 @@ describe("CLI model catalogs", () => {
     run.mockResolvedValue({ code: 1, stdout: "", stderr: "sensitive output" });
     await expect(discoverCliModels("codex", cfg)).rejects.toThrow(/^Model discovery failed\.$/);
     expect(run).toHaveBeenCalledWith("my-codex", ["debug", "models"], expect.anything());
+  });
+});
+
+describe("OpenCode background service", () => {
+  const input: PlanInput = {
+    candidate: { id: "c", videoId: "v", start: 0, end: 15, duration: 15, openingText: "", transcript: "", precedingContext: "", followingContext: "" },
+    words: [], style: {},
+  };
+
+  // 2.x hands work to a shared service that never sees our locked-down agent; 1.x exits on the unknown flag.
+  it.each([
+    ["opencode v2.6.7", ["--standalone"]],
+    ["opencode v10.0.0", ["--standalone"]],
+    ["1.19.6", []],
+    ["unknown", []],
+  ])("with version %j adds %j to plans, chat edits and the model list", async (version, flag) => {
+    const draft = await new TemplatePlanner().plan(input);
+    run.mockImplementation(async (_bin, args) => ({
+      code: 0, stdout: args[0] === "--version" ? version : args[0] === "models" ? "a/b" : JSON.stringify(draft), stderr: "",
+    }));
+    await (await pickPlanner("opencode:a/b", cfg)).plan(input);
+    await (await editPlanners("opencode:a/b", cfg))[0]!.plan({ ...input, revision: { instruction: "Change the title", current: draft } });
+    await discoverCliModels("opencode", cfg);
+    const runArgs = ["run", ...flag, "--agent", "oneclip-planner", "--model", "a/b"];
+    expect(run.mock.calls.map(([, args]) => args).filter((args) => args[0] !== "--version")).toEqual([runArgs, runArgs, ["models", ...flag]]);
   });
 });
 
